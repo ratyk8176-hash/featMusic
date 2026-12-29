@@ -505,11 +505,11 @@ public final class ApiClient {
             Future<List<JSONObject>> dzF = POOL.submit(() -> searchDeezer(expanded, 16));
             Future<List<JSONObject>> ymF = ("RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc))
                     ? POOL.submit(() -> searchYandex(q, 8))
-                    : POOL.submit(ArrayList::new);
+                    : POOL.submit(() -> new ArrayList<JSONObject>());
             Future<List<JSONObject>> itF = POOL.submit(() -> searchItunes(expanded, cc, 10));
             Future<List<JSONObject>> mzF = ("RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc))
                     ? POOL.submit(() -> searchMuzofondTracks(expanded, 6))
-                    : POOL.submit(ArrayList::new);
+                    : POOL.submit(() -> new ArrayList<JSONObject>());
 
             List<JSONObject> dz = safeGet(dzF, new ArrayList<>());
             List<JSONObject> ym = safeGet(ymF, new ArrayList<>());
