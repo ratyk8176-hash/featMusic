@@ -1,0 +1,359 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #121210;
+  --surface: #1A1A17;
+  --surface-elevated: #22221E;
+  --border: rgba(242, 239, 233, 0.09);
+  --border-strong: rgba(242, 239, 233, 0.2);
+  --text: #F2EFE9;
+  --text-muted: #938F86;
+  --accent: #FF5A1F;
+  --tint-rgb: 255, 90, 31;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: rgba(255, 90, 31, 0.32);
+  color: #F2EFE9;
+}
+
+/* Тонкий тёплый скроллбар */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(242, 239, 233, 0.14);
+  border-radius: 999px;
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 90, 31, 0.5);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Тонкое аналоговое зерно плёнки (винил/журнальная бумага, без тяжёлого GPU-нагруза) */
+.vinyl-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 160px 160px;
+}
+
+/* Тонкий ползунок громкости / перемотки в плеере */
+input[type="range"].braun-mini {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].braun-mini:focus {
+  outline: none;
+}
+
+input[type="range"].braun-mini::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(
+    to right,
+    var(--thumb-color, #F2EFE9) 0%,
+    var(--thumb-color, #F2EFE9) var(--fill, 0%),
+    rgba(242, 239, 233, 0.14) var(--fill, 0%),
+    rgba(242, 239, 233, 0.14) 100%
+  );
+  border-radius: 999px;
+}
+
+input[type="range"].braun-mini::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--thumb-color, #F2EFE9);
+  margin-top: -3.5px;
+  box-shadow: 0 0 0 0 rgba(255, 90, 31, 0);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+input[type="range"].braun-mini:hover::-webkit-slider-thumb {
+  transform: scale(1.32);
+  box-shadow: 0 0 0 4px rgba(255, 90, 31, 0.22);
+}
+
+input[type="range"].braun-mini::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(242, 239, 233, 0.14);
+}
+
+input[type="range"].braun-mini::-moz-range-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--thumb-color, #F2EFE9);
+}
+
+input[type="range"].braun-mini::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--thumb-color, #F2EFE9);
+}
+
+/* Классы hairlines для модульной сетки */
+@layer utilities {
+  .hairline-t {
+    border-top: 1px solid var(--border);
+  }
+
+  .hairline-b {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .hairline-r {
+    border-right: 1px solid var(--border);
+  }
+
+  .hairline-l {
+    border-left: 1px solid var(--border);
+  }
+
+  .hairline-box {
+    border: 1px solid var(--border);
+  }
+
+  .tabular-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Живой мини-эквалайзер */
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.28); transform-origin: bottom; }
+  50% { transform: scaleY(1); transform-origin: bottom; }
+}
+
+/* Медленный живой дрейф фоновой дымки от обложки */
+@keyframes liquidDriftA {
+  0%, 100% { transform: translate3d(-4%, -3%, 0) scale(1.18) rotate(0deg); }
+  50% { transform: translate3d(5%, 4%, 0) scale(1.28) rotate(6deg); }
+}
+
+@keyframes liquidDriftB {
+  0%, 100% { transform: translate3d(4%, 5%, 0) scale(1.22) rotate(0deg); }
+  50% { transform: translate3d(-5%, -4%, 0) scale(1.14) rotate(-5deg); }
+}
+
+.liquid-orb-a {
+  animation: liquidDriftA 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.liquid-orb-b {
+  animation: liquidDriftB 24s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Плавное дыхание фоновой атмосферы при воспроизведении */
+@keyframes ambientBreathe {
+  0%, 100% { opacity: 0.16; transform: scale(1.04); }
+  50% { opacity: 0.24; transform: scale(1.11); }
+}
+
+.ambient-breathe {
+  animation: ambientBreathe 8s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* Вращение виниловой пластинки (33⅓ оборота в минуту ≈ 1.8s? Для эстетики — мягкие 11s) */
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.vinyl-disc {
+  background:
+    radial-gradient(circle at center, #141412 0 13%, #FF5A1F 13.5% 15.5%, #1A1A17 16% 24%, transparent 24.5%),
+    repeating-radial-gradient(
+      circle at center,
+      #10100E 0px,
+      #10100E 2px,
+      #1B1B18 2.8px,
+      #11110F 4px
+    );
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85), 0 18px 40px -12px rgba(0, 0, 0, 0.85);
+}
+
+.vinyl-spin {
+  animation: vinylSpin 11s linear infinite;
+  will-change: transform;
+}
+
+.vinyl-spin-paused {
+  animation: vinylSpin 11s linear infinite;
+  animation-play-state: paused;
+}
+
+/* Концентрический ореол вокруг активного элемента */
+@keyframes haloPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.35), 0 10px 28px -12px rgba(255, 90, 31, 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 90, 31, 0.08), 0 16px 36px -12px rgba(255, 90, 31, 0.55); }
+}
+
+.playing-halo {
+  animation: haloPulse 2.8s ease-in-out infinite;
+}
+
+/* Мягкий всплеск кольца при клике на Лайк */
+@keyframes heartRing {
+  0% { transform: scale(0.5); opacity: 0.85; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+
+.heart-burst {
+  animation: heartRing 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Мягкая маска затухания краёв текста субтитров */
+.lyrics-fade-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 28px,
+    black calc(100% - 34px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 28px,
+    black calc(100% - 34px),
+    transparent 100%
+  );
+}
+
+/* Карточки с живым подъёмом и тёплым свечением */
+.liquid-card {
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.25s ease,
+    border-color 0.28s ease,
+    box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.liquid-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 18px 38px -20px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(255, 90, 31, 0.2);
+}
+
+/* Быстрый CSS-stagger для строк таблицы (60fps даже на 50+ треках) */
+@keyframes rowSlideIn {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.track-row-enter {
+  animation: rowSlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Плавный шиммер для скелетонов загрузки */
+@keyframes skeletonShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(242, 239, 233, 0.04) 25%,
+    rgba(242, 239, 233, 0.11) 50%,
+    rgba(242, 239, 233, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.5s ease-in-out infinite;
+}
+
+/* Мягкий тёплый блик активного состояния */
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+
+.pulse-dot {
+  animation: pulseDot 1.8s ease-in-out infinite;
+}
+
+/* Плавный диагональный отблеск при наведении на плитку/жанр */
+@keyframes sheenSweep {
+  from { transform: translateX(-120%) skewX(-18deg); }
+  to { transform: translateX(220%) skewX(-18deg); }
+}
+
+.sheen-hover {
+  position: relative;
+  overflow: hidden;
+}
+
+.sheen-hover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(242, 239, 233, 0.09),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.sheen-hover:hover::after {
+  animation: sheenSweep 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Уважение системной настройки уменьшенного движения */
+@media (prefers-reduced-motion: reduce) {
+  .liquid-orb-a,
+  .liquid-orb-b,
+  .ambient-breathe,
+  .vinyl-spin,
+  .playing-halo,
+  .pulse-dot,
+  .skeleton-shimmer,
+  .track-row-enter,
+  .sheen-hover:hover::after {
+    animation: none !important;
+  }
+}

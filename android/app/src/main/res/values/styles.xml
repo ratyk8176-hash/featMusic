@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.FeatMusic" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121210</item>
+        <item name="android:statusBarColor">#121210</item>
+        <item name="android:navigationBarColor">#121210</item>
+        <item name="android:colorAccent">#FF5A1F</item>
+        <item name="android:textColorPrimary">#F2EFE9</item>
+        <item name="android:textColorSecondary">#938F86</item>
+    </style>
+</resources>

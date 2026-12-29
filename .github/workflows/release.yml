@@ -1,0 +1,103 @@
+name: Release v1.0.0
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download WebView2 SDK DLLs
+        shell: pwsh
+        run: |
+          $zip = "$env:TEMP\wv2.zip"
+          $dir = "$env:TEMP\wv2"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg" -OutFile $zip -UseBasicParsing
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          New-Item -ItemType Directory -Force -Path "launcher\lib" | Out-Null
+          Copy-Item "$dir\lib\net462\Microsoft.Web.WebView2.Core.dll" "launcher\lib\" -Force
+          Copy-Item "$dir\lib\net462\Microsoft.Web.WebView2.WinForms.dll" "launcher\lib\" -Force
+          Copy-Item "$dir\runtimes\win-x64\native\WebView2Loader.dll" "launcher\lib\" -Force
+
+      - name: Compile featMusic.exe
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:public\icons\featmusic.ico" "/r:launcher\lib\Microsoft.Web.WebView2.Core.dll" "/r:launcher\lib\Microsoft.Web.WebView2.WinForms.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Net.dll "/out:featMusic.exe" "launcher\FeatMusicLauncher.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Windows bundle
+        shell: pwsh
+        run: |
+          $stage = "$env:TEMP\featmusic-win"
+          New-Item -ItemType Directory -Force -Path "$stage\launcher\lib","$stage\public\icons" | Out-Null
+          Copy-Item "featMusic.exe" "$stage\" -Force
+          Copy-Item "START_featMusic.bat" "$stage\" -Force
+          Copy-Item "README.md" "$stage\" -Force
+          Copy-Item "launcher\lib\*" "$stage\launcher\lib\" -Force
+          Copy-Item "public\icons\featmusic.ico" "$stage\public\icons\" -Force
+          Compress-Archive -Path "$stage\*" -DestinationPath "featMusic-win-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: featMusic-win-x64
+          path: featMusic-win-x64.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../featMusic.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: featMusic-apk
+          path: featMusic.apk
+
+  publish-release:
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Rename versioned assets
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mv artifacts/featMusic-win-x64/featMusic-win-x64.zip "featMusic-${TAG}-win-x64.zip"
+          mv artifacts/featMusic-apk/featMusic.apk "featMusic-${TAG}.apk"
+          ls -lh featMusic-*.zip featMusic-*.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            featMusic-*.zip
+            featMusic-*.apk
+          generate_release_notes: true
