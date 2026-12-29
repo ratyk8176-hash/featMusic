@@ -167,18 +167,18 @@
   .track-dur { font-family: var(--mono); font-size: 11px; color: var(--dim); flex-shrink: 0; }
 
   /* CARDS GRID */
-  .card-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .rec-card {
-    border-radius: 7px; border: 1px solid var(--line); background: var(--bg2);
+    min-width: 0; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2);
     padding: 8px; display: flex; flex-direction: column; gap: 7px; text-align: left;
   }
   .rec-card:active { background: var(--surf); transform: scale(0.985); }
   .rec-art {
     width: 100%; aspect-ratio: 1; border-radius: 5px; object-fit: cover;
-    background: var(--surf2); border: 1px solid var(--line);
+    background: var(--surf2); border: 1px solid var(--line); display: block;
   }
-  .rec-title { font-size: 13px; font-weight: 600; }
-  .rec-artist { font-size: 11.5px; color: var(--muted); }
+  .rec-title { font-size: 13px; font-weight: 600; width: 100%; }
+  .rec-artist { font-size: 11.5px; color: var(--muted); width: 100%; }
 
   /* SEARCH */
   .search-wrap {
@@ -211,7 +211,7 @@
 
   /* GENRES */
   .genre-card {
-    position: relative; border-radius: 7px; border: 1px solid var(--line);
+    min-width: 0; position: relative; border-radius: 7px; border: 1px solid var(--line);
     background: var(--bg2); padding: 14px 12px; min-height: 88px;
     display: flex; flex-direction: column; justify-content: space-between; text-align: left;
     overflow: hidden;
@@ -219,18 +219,18 @@
   .genre-card:active { background: var(--surf); transform: scale(0.985); }
   .genre-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
   .genre-num { font-family: var(--mono); font-size: 10px; color: var(--dim); }
-  .genre-name { font-size: 14.5px; font-weight: 700; letter-spacing: -0.015em; }
+  .genre-name { font-size: 14px; font-weight: 700; letter-spacing: -0.015em; }
   .genre-desc { font-size: 11px; color: var(--muted); }
 
   /* LIBRARY / PLAYLISTS */
   .sub-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
   .sub-tab {
-    flex: 1; height: 34px; border-radius: 6px; border: 1px solid var(--line);
-    background: var(--bg2); font-size: 12.5px; font-weight: 600; color: var(--muted);
+    flex: 1; min-width: 0; height: 34px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--bg2); font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 6px;
   }
   .sub-tab.active { background: var(--surf2); border-color: var(--line2); color: var(--ink); }
   .pl-card {
-    border-radius: 7px; border: 1px solid var(--line); background: var(--bg2);
+    min-width: 0; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2);
     padding: 8px; text-align: left; display: flex; flex-direction: column; gap: 8px;
   }
   .pl-card:active { background: var(--surf); }
@@ -328,7 +328,7 @@
 
   /* VINYL ART */
   .vinyl-stage {
-    position: relative; width: min(72vw, 270px); aspect-ratio: 1; margin: 12px auto 18px;
+    position: relative; width: min(56vw, 224px); aspect-ratio: 1; margin: 10px auto 16px;
     display: flex; align-items: center; justify-content: center;
   }
   .vinyl-disc {
@@ -344,11 +344,11 @@
     object-fit: cover; border: 1px solid rgba(242,239,233,0.18); background: var(--surf2);
   }
   .ov-track-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .ov-title { font-size: 20px; font-weight: 700; letter-spacing: -0.025em; }
-  .ov-artist { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+  .ov-title { font-size: 19px; font-weight: 700; letter-spacing: -0.025em; }
+  .ov-artist { font-size: 13px; color: var(--muted); margin-top: 2px; }
 
   /* SCRUBBER & TRANSPORT */
-  .seek-wrap { padding: 12px 16px 2px; flex-shrink: 0; }
+  .seek-wrap { padding: 8px 16px 2px; flex-shrink: 0; }
   input[type="range"].hifi-range {
     -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
     background: var(--surf2); border-radius: 2px; outline: none; margin: 8px 0;
@@ -359,59 +359,99 @@
   }
   .seek-times { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); }
   .transport {
-    display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between; padding: 6px 18px 10px; flex-shrink: 0;
   }
   .tr-play {
-    width: 60px; height: 60px; border-radius: 50%; background: var(--accent); color: #121210;
+    width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: #121210;
     display: inline-flex; align-items: center; justify-content: center;
   }
   .tr-play:active { transform: scale(0.94); }
   .tr-meta {
-    display: flex; align-items: center; justify-content: space-between; padding: 0 16px 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 16px 8px; flex-shrink: 0;
   }
 
   /* LYRICS */
   .lyr-toolbar {
+    position: sticky; top: 0; z-index: 6; background: var(--bg);
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    margin-bottom: 10px; flex-wrap: wrap;
+    padding: 4px 0 10px; margin: -4px 0 6px; border-bottom: 1px solid var(--line); flex-wrap: wrap;
   }
   .lyr-btn {
-    padding: 4px 8px; border-radius: 5px; background: var(--surf);
+    padding: 5px 8px; border-radius: 5px; background: var(--surf);
     border: 1px solid var(--line); font-family: var(--mono); font-size: 10.5px; color: var(--muted);
   }
   .lyr-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  .lyr-scroll { padding: 14px 4px 90px; }
+  .lyr-scroll { padding: 8px 0 96px; }
   .lyr-line {
-    padding: 7px 6px; border-radius: 5px; font-size: 17px; line-height: 1.4;
-    font-weight: 600; color: rgba(242,239,233,0.34); cursor: pointer;
-    transition: color 0.18s var(--ease), transform 0.2s var(--ease), opacity 0.18s;
+    position: relative; display: flex; align-items: baseline; gap: 10px;
+    padding: 9px 10px 9px 12px; border-radius: 6px; cursor: pointer;
+    color: rgba(242,239,233,0.4);
+    transition: color 0.18s var(--ease), background 0.18s var(--ease), transform 0.2s var(--ease);
   }
-  .lyr-line.past { color: rgba(242,239,233,0.48); }
-  .lyr-line.active { color: var(--ink); font-size: 19px; transform: translateX(4px); }
-  .lyr-line.active .lyr-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: middle; }
-  .lyr-plain { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; color: var(--ink); padding: 8px 4px 40px; }
+  .lyr-line.past { color: rgba(242,239,233,0.34); }
+  .lyr-line.active {
+    color: var(--ink); background: linear-gradient(90deg, rgba(255,90,31,0.18) 0%, rgba(255,90,31,0.04) 75%, transparent 100%);
+    transform: translateX(2px);
+  }
+  .lyr-line.active::before {
+    content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
+    border-radius: 2px; background: var(--accent);
+  }
+  .lyr-ts { font-family: var(--mono); font-size: 10px; color: var(--dim); flex-shrink: 0; width: 36px; }
+  .lyr-line.active .lyr-ts { color: var(--accent); font-weight: 700; }
+  .lyr-txt { font-size: 15.5px; line-height: 1.38; font-weight: 600; min-width: 0; word-break: break-word; }
+  .lyr-line.active .lyr-txt { font-size: 17.5px; font-weight: 700; }
+  .lyr-plain { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; color: var(--ink); padding: 10px 2px 40px; }
+  .lyr-jump {
+    position: sticky; bottom: 10px; margin: 0 auto; display: table;
+    padding: 7px 14px; border-radius: 999px; background: var(--surf2);
+    border: 1px solid var(--accent); color: var(--ink);
+    font-family: var(--mono); font-size: 11px; box-shadow: 0 8px 24px rgba(0,0,0,0.65); z-index: 8;
+  }
 
-  /* EQ */
+  /* EQ — TRUE VERTICAL TOUCH FADERS (ZERO ROTATE OVERFLOW!) */
   .eq-svg-box {
     border: 1px solid var(--line); border-radius: 6px; background: var(--bg2);
-    padding: 8px; margin-bottom: 12px;
+    padding: 8px 6px; margin-bottom: 12px; width: 100%; overflow: hidden;
   }
-  .eq-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; text-align: center; }
+  .eq-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+    width: 100%; text-align: center;
+  }
   .eq-col {
-    border: 1px solid var(--line); border-radius: 6px; background: var(--bg2);
-    padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg2);
+    padding: 9px 2px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    overflow: hidden;
   }
-  .eq-slider-wrap { height: 132px; display: flex; align-items: center; justify-content: center; }
-  input[type="range"].eq-vert {
-    -webkit-appearance: none; appearance: none; width: 118px; height: 4px;
-    transform: rotate(-90deg); background: var(--surf2); border-radius: 2px; outline: none;
+  .eq-fader {
+    position: relative; width: 100%; height: 152px; touch-action: none; cursor: ns-resize;
+    display: flex; align-items: center; justify-content: center;
   }
-  input[type="range"].eq-vert::-webkit-slider-thumb {
-    -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
-    border-radius: 4px; background: var(--accent); border: 2px solid var(--bg2);
+  .eq-rail {
+    position: relative; width: 4px; height: 128px; border-radius: 2px; background: var(--surf2);
   }
-  .eq-val { font-family: var(--mono); font-size: 10.5px; color: var(--ink); }
-  .eq-hz { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .eq-zero {
+    position: absolute; left: -8px; right: -8px; top: 50%; height: 1px;
+    background: rgba(242,239,233,0.18); pointer-events: none;
+  }
+  .eq-fill {
+    position: absolute; left: 0; right: 0; background: var(--accent); border-radius: 2px; pointer-events: none;
+  }
+  .eq-col.bypassed .eq-fill { background: var(--dim); }
+  .eq-thumb {
+    position: absolute; left: 50%; width: 26px; height: 14px; border-radius: 4px;
+    background: #252520; border: 1.5px solid var(--accent);
+    transform: translate(-50%, -50%); pointer-events: none;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  }
+  .eq-thumb::after {
+    content: ""; position: absolute; left: 5px; right: 5px; top: 50%; height: 1.5px;
+    transform: translateY(-50%); background: var(--accent); border-radius: 1px;
+  }
+  .eq-col.bypassed .eq-thumb { border-color: var(--dim); }
+  .eq-col.bypassed .eq-thumb::after { background: var(--dim); }
+  .eq-val { font-family: var(--mono); font-size: 10px; color: var(--ink); font-weight: 600; }
+  .eq-hz { font-family: var(--mono); font-size: 9.5px; color: var(--muted); white-space: nowrap; }
 
   /* SHEETS / MODALS */
   .backdrop {
@@ -709,10 +749,11 @@
   }
 
   function coverHtml(url, fallbackText, cls = "track-cover") {
+    const phStyle = cls === "rec-art" ? "width:100%;height:auto;aspect-ratio:1;" : "";
     if (url && /^https?:\/\//i.test(url)) {
-      return `<img class="${cls}" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.visibility='hidden'" />`;
+      return `<img class="${cls}" src="${esc(url)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="const d=document.createElement('div');d.className='cover-ph';d.style.cssText='${phStyle}';d.textContent='${esc(initials(fallbackText))}';this.replaceWith(d)" />`;
     }
-    return `<div class="cover-ph" style="${cls === 'rec-art' ? 'width:100%;height:auto;aspect-ratio:1;' : ''}">${esc(initials(fallbackText))}</div>`;
+    return `<div class="cover-ph" style="${phStyle}">${esc(initials(fallbackText))}</div>`;
   }
 
   // Taste Engine (likes + all playlists + history, incl. co-artists)
@@ -845,24 +886,29 @@
     if (tab === "search") renderSearchResults();
   }
 
-  async function fetchLyricsFor(track) {
+  async function fetchLyricsFor(track, forceRetry = false) {
     const key = trackKey(track);
     if (!track || !key) return;
-    if (lyricsCache.has(key)) {
-      lyrState = Object.assign({ key, loading: false }, lyricsCache.get(key));
-      if (ovOpen && ovTab === "lyrics") renderOvBody();
-      return;
+    if (!forceRetry && lyricsCache.has(key)) {
+      const entry = lyricsCache.get(key);
+      if (entry.expiresAt > Date.now()) {
+        lyrState = Object.assign({ key, loading: false }, entry.data);
+        if (ovOpen && ovTab === "lyrics") renderOvBody();
+        return;
+      }
+      lyricsCache.delete(key);
     }
     lyrState = { key, loading: true, lines: [], plain: "", source: "none" };
     if (ovOpen && ovTab === "lyrics") renderOvBody();
-    const data = await callNative("getLyrics", [track.artist || "", track.title || "", Math.round(track.duration || 0)], 11000);
+    const data = await callNative("getLyrics", [track.artist || "", track.title || "", Math.round(track.duration || 0)], 16000);
     const parsed = {
       lines: data && data.syncedLyrics ? parseLrc(data.syncedLyrics) : [],
       plain: (data && data.plainLyrics) || "",
       source: (data && data.source) || "none",
     };
+    const isHit = parsed.lines.length > 0 || parsed.plain.length > 10;
     if (lyricsCache.size > 60) lyricsCache.delete(lyricsCache.keys().next().value);
-    lyricsCache.set(key, parsed);
+    lyricsCache.set(key, { data: parsed, expiresAt: Date.now() + (isHit ? 60 * 60 * 1000 : 15 * 1000) });
     if (trackKey(currentTrack) === key) {
       lyrState = Object.assign({ key, loading: false }, parsed);
       lyrActiveIdx = -1;
@@ -1066,21 +1112,22 @@
   function updateActiveLyricLine() {
     if (!lyrState.lines.length) return;
     const offset = Number(state.lyricOffsets[lyrState.key] || 0);
-    const idx = findActiveLrcIdx(lyrState.lines, posMs / 1000 - offset);
+    const idx = findActiveLrcIdx(lyrState.lines, posMs / 1000 + offset);
     if (idx === lyrActiveIdx) return;
     lyrActiveIdx = idx;
     const nodes = document.querySelectorAll(".lyr-line");
     nodes.forEach((el, i) => {
       el.classList.toggle("active", i === idx);
-      el.classList.toggle("past", i < idx);
-      const dot = el.querySelector(".lyr-dot");
-      if (dot) dot.style.display = i === idx ? "inline-block" : "none";
+      el.classList.toggle("past", idx >= 0 && i < idx);
     });
-    if (lyrAuto && idx >= 0 && Date.now() >= lyrManualPauseUntil) {
+    const jump = document.getElementById("lyr-jump-btn");
+    const pausedByUser = !lyrAuto || Date.now() < lyrManualPauseUntil;
+    if (jump) jump.style.display = pausedByUser && idx >= 0 ? "table" : "none";
+    if (!pausedByUser && idx >= 0) {
       const target = nodes[idx];
       const box = document.getElementById("ov-body");
       if (target && box) {
-        const y = target.offsetTop - box.clientHeight * 0.38;
+        const y = target.offsetTop - box.clientHeight * 0.36;
         box.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
       }
     }
@@ -1495,81 +1542,159 @@
       const off = Number(state.lyricOffsets[lyrState.key] || 0);
       const offSteps = [-2, -0.5, 0, 0.5, 2];
       const bar = `<div class="lyr-toolbar">
-        <div style="display:flex;gap:4px">${offSteps.map((v) => `<button class="lyr-btn${off === v ? " active" : ""}" data-off="${v}">${v > 0 ? "+" : ""}${v === 0 ? "0" : v + "с"}</button>`).join("")}</div>
-        <button class="lyr-btn${lyrAuto ? " active" : ""}" id="lyr-auto-btn">${lyrAuto ? "Авто" : "Стоп"}</button>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">${offSteps.map((v) => `<button class="lyr-btn${off === v ? " active" : ""}" data-off="${v}">${v > 0 ? "+" : ""}${v === 0 ? "0" : v + "с"}</button>`).join("")}</div>
+        <div style="display:flex;gap:4px">
+          <button class="lyr-btn" id="lyr-retry-top" title="Обновить текст">${ICONS.refresh}</button>
+          <button class="lyr-btn${lyrAuto ? " active" : ""}" id="lyr-auto-btn">${lyrAuto ? "Авто" : "Стоп"}</button>
+        </div>
       </div>`;
       if (lyrState.loading) {
-        body.innerHTML = bar + `<div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>`;
+        body.innerHTML = bar + `<div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>`;
       } else if (lyrState.lines.length) {
-        const curIdx = findActiveLrcIdx(lyrState.lines, posMs / 1000 - off);
+        const curIdx = findActiveLrcIdx(lyrState.lines, posMs / 1000 + off);
         lyrActiveIdx = curIdx;
         body.innerHTML = bar + `<div class="lyr-scroll" id="lyr-list">${lyrState.lines.map((l, i) => `
-          <div class="lyr-line${i === curIdx ? " active" : i < curIdx ? " past" : ""}" data-lt="${l.time}">
-            <span class="lyr-dot" style="display:${i === curIdx ? "inline-block" : "none"}"></span>${esc(l.text)}
-          </div>`).join("")}</div>`;
+          <div class="lyr-line${i === curIdx ? " active" : curIdx >= 0 && i < curIdx ? " past" : ""}" data-lt="${l.time}">
+            <span class="lyr-ts">${fmtTime(l.time)}</span>
+            <span class="lyr-txt">${esc(l.text)}</span>
+          </div>`).join("")}</div>
+          <button class="lyr-jump" id="lyr-jump-btn" style="display:none">↓ К текущей строке</button>`;
         body.querySelectorAll("[data-lt]").forEach((el) => {
           el.onclick = () => {
             if (!Native) return;
-            const sec = parseFloat(el.getAttribute("data-lt")) + off;
+            const sec = parseFloat(el.getAttribute("data-lt")) - off;
             Native.seekTo(Math.max(0, Math.round(sec * 1000)));
             lyrManualPauseUntil = 0;
+            const j = document.getElementById("lyr-jump-btn");
+            if (j) j.style.display = "none";
           };
         });
-        body.ontouchstart = () => { lyrManualPauseUntil = Date.now() + 4000; };
-        body.onwheel = () => { lyrManualPauseUntil = Date.now() + 4000; };
+        const jb = document.getElementById("lyr-jump-btn");
+        if (jb) jb.onclick = () => { lyrAuto = true; lyrManualPauseUntil = 0; jb.style.display = "none"; lyrActiveIdx = -1; updateActiveLyricLine(); };
+        const pauseFollow = () => {
+          lyrManualPauseUntil = Date.now() + 4500;
+          const j = document.getElementById("lyr-jump-btn");
+          if (j && lyrActiveIdx >= 0) j.style.display = "table";
+        };
+        body.ontouchmove = pauseFollow;
+        body.onwheel = pauseFollow;
       } else if (lyrState.plain) {
-        body.innerHTML = bar + `<div class="lyr-plain">${esc(lyrState.plain)}</div>`;
+        body.innerHTML = bar + `<div class="mono" style="font-size:10px;color:var(--muted);margin-bottom:6px">БЕЗ ТАЙМКОДОВ · ${esc(String(lyrState.source || "").toUpperCase())}</div><div class="lyr-plain">${esc(lyrState.plain)}</div>`;
       } else {
-        body.innerHTML = bar + `<div class="empty">Текст для этого трека не найден</div>`;
+        body.innerHTML = bar + `<div class="empty">Текст для этого трека не найден.<br/><button class="btn-ghost" id="lyr-retry-btn" style="margin-top:12px">Повторить поиск</button></div>`;
+        const rb = document.getElementById("lyr-retry-btn");
+        if (rb) rb.onclick = () => fetchLyricsFor(currentTrack, true);
       }
       body.querySelectorAll("[data-off]").forEach((b) => {
         b.onclick = () => {
           state.lyricOffsets[lyrState.key] = parseFloat(b.getAttribute("data-off"));
-          saveState(); renderOvBody();
+          saveState(); lyrActiveIdx = -1; renderOvBody();
         };
       });
+      const rTop = document.getElementById("lyr-retry-top");
+      if (rTop) rTop.onclick = () => fetchLyricsFor(currentTrack, true);
       const ab = document.getElementById("lyr-auto-btn");
       if (ab) ab.onclick = () => { lyrAuto = !lyrAuto; lyrManualPauseUntil = 0; renderOvBody(); };
     } else if (ovTab === "eq") {
-      const svgPts = state.eqGains.map((g, i) => `${(24 + i * 68)},${(44 - g * 2.6).toFixed(1)}`).join(" ");
+      const renderEqSvg = () => {
+        const pts = state.eqGains.map((g, i) => `${(24 + i * 68)},${(44 - g * 2.5).toFixed(1)}`).join(" ");
+        return `<line x1="0" y1="44" x2="320" y2="44" stroke="rgba(242,239,233,0.14)" stroke-dasharray="3 3"/>
+          <polyline fill="none" stroke="${state.eqBypass ? "#6C6962" : "#FF5A1F"}" stroke-width="2" points="${pts}"/>
+          ${state.eqGains.map((g, i) => `<circle cx="${24 + i * 68}" cy="${(44 - g * 2.5).toFixed(1)}" r="3.5" fill="${state.eqBypass ? "#6C6962" : "#FF5A1F"}"/>`).join("")}`;
+      };
+      const faderGeom = (g) => {
+        const pct = ((12 - g) / 24) * 100; // 0% = +12 dB (top), 100% = -12 dB (bottom)
+        const fillTop = g >= 0 ? pct : 50;
+        const fillH = Math.abs(pct - 50);
+        return { pct, fillTop, fillH };
+      };
       body.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-        <span class="mono" style="font-size:11px;color:var(--muted)">АППАРАТНЫЙ 5-BAND EQ</span>
-        <button class="lyr-btn${!state.eqBypass ? " active" : ""}" id="eq-power">${state.eqBypass ? "BYPASS" : "ВКЛ"}</button>
+        <span class="mono" style="font-size:10.5px;color:var(--muted);letter-spacing:0.06em">АППАРАТНЫЙ 5-BAND EQ</span>
+        <div style="display:flex;gap:6px">
+          <button class="lyr-btn" id="eq-reset">Сброс</button>
+          <button class="lyr-btn${!state.eqBypass ? " active" : ""}" id="eq-power">${state.eqBypass ? "BYPASS" : "ВКЛ"}</button>
+        </div>
       </div>
       <div class="eq-svg-box">
-        <svg viewBox="0 0 320 88" width="100%" height="76">
-          <line x1="0" y1="44" x2="320" y2="44" stroke="rgba(242,239,233,0.12)" stroke-dasharray="3 3"/>
-          <polyline fill="none" stroke="${state.eqBypass ? "#6C6962" : "#FF5A1F"}" stroke-width="2" points="${svgPts}"/>
-          ${state.eqGains.map((g, i) => `<circle cx="${24 + i * 68}" cy="${(44 - g * 2.6).toFixed(1)}" r="3.5" fill="${state.eqBypass ? "#6C6962" : "#FF5A1F"}"/>`).join("")}
-        </svg>
+        <svg id="eq-svg" viewBox="0 0 320 88" width="100%" height="74" preserveAspectRatio="none">${renderEqSvg()}</svg>
       </div>
-      <div class="chip-row">${EQ_PRESETS.map((p, i) => `<button class="chip" data-eqp="${i}">${esc(p.name)}</button>`).join("")}</div>
-      <div class="eq-grid">${state.eqGains.map((g, i) => `
-        <div class="eq-col">
+      <div class="chip-row" style="margin-bottom:10px">${EQ_PRESETS.map((p, i) => {
+        const isAct = !state.eqBypass && p.gains.every((gv, k) => Math.abs(gv - (state.eqGains[k] || 0)) < 0.05);
+        return `<button class="chip${isAct ? " active" : ""}" data-eqp="${i}">${esc(p.name)}</button>`;
+      }).join("")}</div>
+      <div class="eq-grid">${state.eqGains.map((g, i) => {
+        const fg = faderGeom(g);
+        return `<div class="eq-col${state.eqBypass ? " bypassed" : ""}" data-eqc="${i}">
           <div class="eq-val" id="eqv-${i}">${g > 0 ? "+" : ""}${g.toFixed(1)}</div>
-          <div class="eq-slider-wrap"><input type="range" class="eq-vert" min="-12" max="12" step="0.5" value="${g}" data-eqi="${i}" /></div>
+          <div class="eq-fader" data-eqi="${i}" role="slider" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="${g}" aria-label="${EQ_HZ[i]}">
+            <div class="eq-rail">
+              <div class="eq-zero"></div>
+              <div class="eq-fill" id="eqf-${i}" style="top:${fg.fillTop.toFixed(1)}%;height:${fg.fillH.toFixed(1)}%"></div>
+              <div class="eq-thumb" id="eqt-${i}" style="top:${fg.pct.toFixed(1)}%"></div>
+            </div>
+          </div>
           <div class="eq-hz">${EQ_HZ[i]}</div>
-        </div>`).join("")}</div>`;
+        </div>`;
+      }).join("")}</div>
+      <div class="mono" style="font-size:9.5px;color:var(--dim);text-align:center;margin-top:10px">Двойной тап по ползунку сбрасывает полосу в 0 дБ</div>`;
+
+      const refreshFaderVisual = (i, val) => {
+        const fg = faderGeom(val);
+        const vEl = document.getElementById("eqv-" + i);
+        if (vEl) vEl.textContent = (val > 0 ? "+" : "") + val.toFixed(1);
+        const fEl = document.getElementById("eqf-" + i);
+        if (fEl) { fEl.style.top = fg.fillTop.toFixed(1) + "%"; fEl.style.height = fg.fillH.toFixed(1) + "%"; }
+        const tEl = document.getElementById("eqt-" + i);
+        if (tEl) tEl.style.top = fg.pct.toFixed(1) + "%";
+        const svg = document.getElementById("eq-svg");
+        if (svg) svg.innerHTML = renderEqSvg();
+      };
+
       document.getElementById("eq-power").onclick = () => { state.eqBypass = !state.eqBypass; saveState(); applyEqToNative(); renderOvBody(); };
+      document.getElementById("eq-reset").onclick = () => { state.eqGains = [0, 0, 0, 0, 0]; state.eqBypass = false; saveState(); applyEqToNative(); renderOvBody(); };
       body.querySelectorAll("[data-eqp]").forEach((b) => {
         b.onclick = () => {
           state.eqGains = EQ_PRESETS[parseInt(b.getAttribute("data-eqp"), 10)].gains.slice();
           state.eqBypass = false; saveState(); applyEqToNative(); renderOvBody();
         };
       });
-      body.querySelectorAll("[data-eqi]").forEach((sl) => {
-        sl.oninput = () => {
-          const i = parseInt(sl.getAttribute("data-eqi"), 10);
-          state.eqGains[i] = parseFloat(sl.value);
-          state.eqBypass = false;
-          document.getElementById("eqv-" + i).textContent = (state.eqGains[i] > 0 ? "+" : "") + state.eqGains[i].toFixed(1);
-          const poly = body.querySelector("polyline");
-          if (poly) { poly.setAttribute("points", state.eqGains.map((gv, k) => `${24 + k * 68},${(44 - gv * 2.6).toFixed(1)}`).join(" ")); poly.setAttribute("stroke", "#FF5A1F"); }
-          const dots = body.querySelectorAll("svg circle");
-          dots.forEach((c, k) => { c.setAttribute("cy", (44 - state.eqGains[k] * 2.6).toFixed(1)); c.setAttribute("fill", "#FF5A1F"); });
+      body.querySelectorAll("[data-eqi]").forEach((pad) => {
+        const i = parseInt(pad.getAttribute("data-eqi"), 10);
+        const rail = pad.querySelector(".eq-rail");
+        let dragging = false;
+        let lastTap = 0;
+        const setFromClientY = (clientY) => {
+          const rect = rail.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+          const db = Math.round((12 - ratio * 24) * 2) / 2;
+          state.eqGains[i] = db;
+          if (state.eqBypass) {
+            state.eqBypass = false;
+            body.querySelectorAll(".eq-col").forEach((c) => c.classList.remove("bypassed"));
+            const pw = document.getElementById("eq-power");
+            if (pw) { pw.classList.add("active"); pw.textContent = "ВКЛ"; }
+          }
+          refreshFaderVisual(i, db);
           applyEqToNative();
         };
-        sl.onchange = () => { saveState(); renderOvBody(); };
+        pad.addEventListener("pointerdown", (e) => {
+          const now = Date.now();
+          if (now - lastTap < 280) {
+            state.eqGains[i] = 0;
+            refreshFaderVisual(i, 0);
+            saveState(); applyEqToNative();
+            lastTap = 0;
+            return;
+          }
+          lastTap = now;
+          dragging = true;
+          try { pad.setPointerCapture(e.pointerId); } catch {}
+          setFromClientY(e.clientY);
+        });
+        pad.addEventListener("pointermove", (e) => { if (dragging) setFromClientY(e.clientY); });
+        const endDrag = () => { if (dragging) { dragging = false; saveState(); } };
+        pad.addEventListener("pointerup", endDrag);
+        pad.addEventListener("pointercancel", endDrag);
       });
     } else if (ovTab === "queue") {
       const upcoming = queue.slice(qIndex + 1);
@@ -1613,7 +1738,7 @@
         <button class="switch${state.autoSkip ? " on" : ""}" id="sw-skip"></button>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">
-        <span class="mono" style="font-size:10.5px;color:var(--dim)">featMusic v1.1.0 · standalone</span>
+        <span class="mono" style="font-size:10.5px;color:var(--dim)">featMusic v1.0.0 · standalone</span>
         <button class="btn-danger" id="btn-reset">${resetArm ? "Точно сбросить?" : "Сбросить кеш"}</button>
       </div>
       <div style="margin-top:10px;font-size:11.5px;color:var(--muted)">Работает автономно прямо на телефоне — ПК, сервер и ссылки не нужны.</div>`, (root) => {

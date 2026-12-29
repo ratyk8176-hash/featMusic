@@ -6,7 +6,7 @@ import type { LyricsResult } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const LRCLIB_HEADERS = {
-  "User-Agent": "featMusic/2.0.0 (https://featmusic.local)",
+  "User-Agent": "featMusic/1.0.0 (https://github.com/ratyk8176-hash/featMusic)",
   Accept: "application/json",
 };
 
@@ -185,12 +185,14 @@ async function fetchLrcLibGet(
   targetArtistFull: string,
   title: string,
   duration: number,
-  timeoutMs: number
+  timeoutMs: number,
+  includeDuration = false
 ): Promise<LyricsResult | null> {
   if (!artist) return null;
   try {
     const getParams = new URLSearchParams({ track_name: title, artist_name: artist });
-    if (duration > 15) getParams.set("duration", String(Math.round(duration)));
+    // Без duration /api/get бьёт напрямую в SQLite-индекс LRCLIB (~200–480 мс) и не теряет треки из-за расхождения на 1–2с
+    if (includeDuration && duration > 15) getParams.set("duration", String(Math.round(duration)));
     const res = await fetch(`${baseUrl}/get?${getParams.toString()}`, {
       headers: LRCLIB_HEADERS,
       signal: AbortSignal.timeout(timeoutMs),
@@ -366,22 +368,39 @@ export async function GET(req: NextRequest) {
   const leadArtist = artistParts[0] || artistRaw;
   const secondArtist = artistParts[1] || "";
 
-  // Единая параллельная гонка (возвращается сразу при первом synced-тексте!)
-  const jobs: Array<Promise<LyricsResult | null>> = [
-    fetchLrcLibGet("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 4200),
-    fetchLrcLibSearch("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 4800),
-    fetchLrcLibSearch("https://karalyr.com/api", "karalyr", leadArtist, artistRaw, titleClean, duration, 3200),
-    fetchMegalobiz(leadArtist, titleClean, duration),
-    fetchOvh(leadArtist, titleClean, 3400),
+  // Двухэтапная стратегия без само-троттлинга LRCLIB:
+  // Этап 1 (обычно 200–500 мс): прямой индекс /api/get БЕЗ duration (lead + second artist) + OVH.
+  const tier1Jobs: Array<Promise<LyricsResult | null>> = [
+    fetchLrcLibGet("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 6000, false),
+    fetchOvh(leadArtist, titleClean, 4500),
   ];
   if (secondArtist) {
-    jobs.push(
-      fetchLrcLibSearch("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 4200)
+    tier1Jobs.push(
+      fetchLrcLibGet("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 6000, false)
     );
   }
+  const tier1 = await raceFastestSynced(tier1Jobs);
+  if (tier1.synced) {
+    writeLyricsCache(cacheKey, tier1.synced);
+    return NextResponse.json<LyricsResult>(tier1.synced);
+  }
 
-  const { synced, bestPlain } = await raceFastestSynced(jobs);
-  const result: LyricsResult = synced || bestPlain || { synced: [], plain: null, source: "none" };
+  // Этап 2 (только если /api/get не дал synced): /api/search + соавтор OVH + Megalobiz.
+  const tier2Jobs: Array<Promise<LyricsResult | null>> = [
+    fetchLrcLibSearch("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 7500),
+    fetchMegalobiz(leadArtist, titleClean, duration),
+  ];
+  if (secondArtist) {
+    tier2Jobs.push(
+      fetchLrcLibSearch("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 7500),
+      fetchOvh(secondArtist, titleClean, 4500)
+    );
+  }
+  const tier2 = await raceFastestSynced(tier2Jobs);
+  const result: LyricsResult =
+    tier2.synced ||
+    tier1.bestPlain ||
+    tier2.bestPlain || { synced: [], plain: null, source: "none" };
   writeLyricsCache(cacheKey, result);
   return NextResponse.json<LyricsResult>(result);
 }

@@ -17,10 +17,33 @@ interface LyricsPanelProps {
   layoutScope?: string;
 }
 
-const LYRICS_CLIENT_CACHE = new Map<string, LyricsResult>();
+const LYRICS_CLIENT_CACHE = new Map<string, { value: LyricsResult; expiresAt: number }>();
 const LYRICS_CLIENT_INFLIGHT = new Set<string>();
+const CLIENT_HIT_TTL = 60 * 60 * 1000;
+const CLIENT_MISS_TTL = 15 * 1000;
 const LIQUID_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const AUTO_RESUME_MS = 4500;
+
+function readClientLyricsCache(key: string): LyricsResult | null {
+  const entry = LYRICS_CLIENT_CACHE.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    LYRICS_CLIENT_CACHE.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function writeClientLyricsCache(key: string, data: LyricsResult): void {
+  if (LYRICS_CLIENT_CACHE.size >= 60) {
+    const first = LYRICS_CLIENT_CACHE.keys().next().value;
+    if (first !== undefined) LYRICS_CLIENT_CACHE.delete(first);
+  }
+  LYRICS_CLIENT_CACHE.set(key, {
+    value: data,
+    expiresAt: Date.now() + (data.source !== "none" ? CLIENT_HIT_TTL : CLIENT_MISS_TTL),
+  });
+}
 
 /**
  * Фоновая предзагрузка текста (вызывается при старте трека и для следующего трека очереди),
@@ -29,7 +52,7 @@ const AUTO_RESUME_MS = 4500;
 export function prefetchLyrics(track: Track | null | undefined): void {
   if (!track || track.source === "local") return;
   const cacheKey = `${track.id}::${Math.round(track.duration || 0)}`;
-  if (LYRICS_CLIENT_CACHE.has(cacheKey) || LYRICS_CLIENT_INFLIGHT.has(cacheKey)) return;
+  if (readClientLyricsCache(cacheKey) || LYRICS_CLIENT_INFLIGHT.has(cacheKey)) return;
   LYRICS_CLIENT_INFLIGHT.add(cacheKey);
 
   const params = new URLSearchParams({
@@ -42,11 +65,7 @@ export function prefetchLyrics(track: Track | null | undefined): void {
     .then((res) => (res.ok ? (res.json() as Promise<LyricsResult>) : null))
     .then((data) => {
       if (!data) return;
-      if (LYRICS_CLIENT_CACHE.size >= 60) {
-        const first = LYRICS_CLIENT_CACHE.keys().next().value;
-        if (first !== undefined) LYRICS_CLIENT_CACHE.delete(first);
-      }
-      LYRICS_CLIENT_CACHE.set(cacheKey, data);
+      writeClientLyricsCache(cacheKey, data);
     })
     .catch(() => {})
     .finally(() => {
@@ -75,12 +94,15 @@ export function LyricsPanel({
   const [offsetSec, setOffsetSec] = useState(0);
   const [copied, setCopied] = useState(false);
   const [liveTime, setLiveTime] = useState(currentTime);
+  const [retryNonce, setRetryNonce] = useState(0);
   // autoFollowEnabled — глобальный переключатель (ВКЛ по умолчанию: всегда следуем за текстом!)
   const [autoFollowEnabled, setAutoFollowEnabled] = useState(true);
   // userPeeking — временная пауза на 4.5с, когда пользователь сам пролистал текст, затем плавно возвращаемся к активной строке
   const [userPeeking, setUserPeeking] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
   const autoFollowRef = useRef(true);
   const userPeekingRef = useRef(false);
   const activeIdxRef = useRef(-1);
@@ -109,7 +131,7 @@ export function LyricsPanel({
     userPeekingRef.current = false;
 
     const cacheKey = `${track.id}::${Math.round(track.duration || 0)}`;
-    const cached = LYRICS_CLIENT_CACHE.get(cacheKey);
+    const cached = retryNonce === 0 ? readClientLyricsCache(cacheKey) : null;
     if (cached) {
       setLyrics(cached);
       setLoading(false);
@@ -131,11 +153,7 @@ export function LyricsPanel({
       .then((res) => res.json())
       .then((data: LyricsResult) => {
         if (cancelled) return;
-        if (LYRICS_CLIENT_CACHE.size >= 60) {
-          const first = LYRICS_CLIENT_CACHE.keys().next().value;
-          if (first !== undefined) LYRICS_CLIENT_CACHE.delete(first);
-        }
-        LYRICS_CLIENT_CACHE.set(cacheKey, data);
+        writeClientLyricsCache(cacheKey, data);
         setLyrics(data);
       })
       .catch((err) => {
@@ -152,20 +170,24 @@ export function LyricsPanel({
       controller.abort();
       clearResumeTimer();
     };
-  }, [track?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [track?.id, retryNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeSynced: LrcLine[] = useMemo(() => lyrics?.synced || [], [lyrics?.synced]);
   const activePlain: string | null = lyrics?.plain || null;
 
-  // Точный 65мс таймер синхронизации (не ререндерит всё приложение — работает только пока открыта вкладка текста!)
+  // Точный 65мс таймер синхронизации без пересоздания на каждом тике currentTime
   useEffect(() => {
-    setLiveTime(getCurrentTime ? getCurrentTime() : currentTime);
+    setLiveTime(getCurrentTime ? getCurrentTime() : currentTimeRef.current);
     if (!isPlaying || !getCurrentTime || activeSynced.length === 0) return;
     const id = window.setInterval(() => {
       setLiveTime(getCurrentTime());
     }, 65);
     return () => window.clearInterval(id);
-  }, [isPlaying, getCurrentTime, activeSynced.length, currentTime, track?.id]);
+  }, [isPlaying, getCurrentTime, activeSynced.length, track?.id]);
+
+  useEffect(() => {
+    if (!isPlaying || !getCurrentTime) setLiveTime(currentTime);
+  }, [currentTime, isPlaying, getCurrentTime]);
 
   const activeIdx = useMemo(
     () => (activeSynced.length > 0 ? findActiveLrcIndex(activeSynced, liveTime + offsetSec) : -1),
@@ -535,11 +557,23 @@ export function LyricsPanel({
   }
 
   return (
-    <div className="py-12 text-center space-y-2">
+    <div className="py-12 text-center space-y-3">
       <p className="text-[14px] text-ink">Текст не найден</p>
       <p className="text-[12px] text-ink-muted">
-        Возможно, это инструментальная композиция или локальный файл.
+        Возможно, сервис текстов не ответил вовремя или это инструментал.
       </p>
+      {track.source !== "local" && (
+        <button
+          type="button"
+          onClick={() => {
+            LYRICS_CLIENT_CACHE.delete(`${track.id}::${Math.round(track.duration || 0)}`);
+            setRetryNonce((n) => n + 1);
+          }}
+          className="inline-flex items-center rounded-sm bg-surface px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-ink hairline-box hover:border-accent hover:text-accent transition-colors"
+        >
+          Повторить поиск
+        </button>
+      )}
     </div>
   );
 }

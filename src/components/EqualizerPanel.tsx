@@ -699,7 +699,7 @@ export function EqualizerPanel({
                       <span className="font-mono text-[9px] tabular-mono text-ink">
                         {val > 0 ? `+${formatted}` : formatted}
                       </span>
-                      <div className="relative flex h-[132px] w-6 items-center justify-center">
+                      <div className="relative h-[132px] w-full overflow-hidden">
                         <input
                           type="range"
                           min={-15}
@@ -708,10 +708,9 @@ export function EqualizerPanel({
                           value={val}
                           onDoubleClick={() => setBand(idx, 0)}
                           onChange={(e) => setBand(idx, Number(e.target.value))}
-                          className="braun-mini -rotate-90 origin-center shrink-0"
+                          className="braun-mini absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 origin-center"
                           style={{
-                            width: 118,
-                            minWidth: 118,
+                            width: 116,
                             ["--fill" as string]: `${Math.round(((val + 15) / 30) * 100)}%`,
                             ["--thumb-color" as string]: bypassed ? "#8A867E" : "#FF5A1F",
                           }}

@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
 public final class ApiClient {
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    private static final String LRC_UA = "featMusic/1.1.0 (https://github.com/ratyk8176-hash/featMusic)";
+    private static final String LRC_UA = "featMusic/1.0.0 (https://github.com/ratyk8176-hash/featMusic)";
 
     private static final Pattern DERIVATIVE_RE = Pattern.compile(
             "(?iu)(slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|remix|flip|mashup|snippet|сниппет|ремикс|минус|караоке|кавер)"
@@ -1065,24 +1065,39 @@ public final class ApiClient {
         String lead = parts.length > 0 ? parts[0].trim() : "";
         String second = parts.length > 1 ? parts[1].trim() : "";
 
+        // Двухэтапный поиск без само-троттлинга LRCLIB:
+        // Этап 1 (~200–500 мс): прямой индекс /api/get БЕЗ duration (lead + second artist) + OVH.
         final String ct = cleanTitle;
-        CompletionService<JSONObject> ecs = new ExecutorCompletionService<>(POOL);
-        int submitted = 0;
-        ecs.submit(() -> fetchLrcLib(lead, artist, ct, duration, true));
-        submitted++;
-        ecs.submit(() -> fetchLrcLib(lead, artist, ct, duration, false));
-        submitted++;
-        if (!second.isEmpty()) {
-            ecs.submit(() -> fetchLrcLib(second, artist, ct, duration, false));
-            submitted++;
-        }
-        ecs.submit(() -> fetchOvh(lead, ct));
-        submitted++;
-
         JSONObject bestPlain = null;
-        for (int i = 0; i < submitted; i++) {
+        CompletionService<JSONObject> t1 = new ExecutorCompletionService<>(POOL);
+        int n1 = 0;
+        t1.submit(() -> fetchLrcLib(lead, artist, ct, duration, true)); n1++;
+        if (!second.isEmpty()) { t1.submit(() -> fetchLrcLib(second, artist, ct, duration, true)); n1++; }
+        t1.submit(() -> fetchOvh(lead, ct)); n1++;
+        for (int i = 0; i < n1; i++) {
             try {
-                JSONObject r = ecs.take().get();
+                JSONObject r = t1.take().get();
+                if (r == null) continue;
+                if (r.optString("syncedLyrics", "").length() > 10) {
+                    String json = r.toString();
+                    LYRICS_CACHE.put(ck, json);
+                    return json;
+                }
+                if (bestPlain == null && r.optString("plainLyrics", "").length() > 20) bestPlain = r;
+            } catch (Exception ignored) {}
+        }
+
+        // Этап 2 (только если /api/get не дал synced): /api/search + соавтор OVH.
+        CompletionService<JSONObject> t2 = new ExecutorCompletionService<>(POOL);
+        int n2 = 0;
+        t2.submit(() -> fetchLrcLib(lead, artist, ct, duration, false)); n2++;
+        if (!second.isEmpty()) {
+            t2.submit(() -> fetchLrcLib(second, artist, ct, duration, false)); n2++;
+            t2.submit(() -> fetchOvh(second, ct)); n2++;
+        }
+        for (int i = 0; i < n2; i++) {
+            try {
+                JSONObject r = t2.take().get();
                 if (r == null) continue;
                 if (r.optString("syncedLyrics", "").length() > 10) {
                     String json = r.toString();
@@ -1099,11 +1114,15 @@ public final class ApiClient {
 
     private static JSONObject fetchLrcLib(String queryArtist, String fullArtist, String title, int dur, boolean exactGet) {
         try {
-            Map<String, String> h = Collections.singletonMap("User-Agent", LRC_UA);
+            if (queryArtist.isEmpty() || title.isEmpty()) return null;
+            Map<String, String> h = new HashMap<>();
+            h.put("User-Agent", LRC_UA);
+            h.put("Accept", "application/json");
+            // БЕЗ &duration= /api/get попадает напрямую в SQLite-индекс LRCLIB (~200–480 мс)
             String url = exactGet
-                    ? "https://lrclib.net/api/get?artist_name=" + enc(queryArtist) + "&track_name=" + enc(title) + (dur > 15 ? "&duration=" + dur : "")
+                    ? "https://lrclib.net/api/get?artist_name=" + enc(queryArtist) + "&track_name=" + enc(title)
                     : "https://lrclib.net/api/search?q=" + enc((queryArtist + " " + title).trim());
-            String raw = httpGet(url, h, 4500);
+            String raw = httpGet(url, h, exactGet ? 6000 : 7500);
             JSONArray list = exactGet ? new JSONArray().put(new JSONObject(raw)) : new JSONArray(raw);
             double bestScore = 1.6;
             JSONObject best = null;
@@ -1132,7 +1151,8 @@ public final class ApiClient {
     private static JSONObject fetchOvh(String artist, String title) {
         try {
             if (artist.isEmpty() || title.isEmpty()) return null;
-            String raw = httpGet("https://api.lyrics.ovh/v1/" + enc(artist) + "/" + enc(title), null, 3400);
+            Map<String, String> h = Collections.singletonMap("Accept", "application/json");
+            String raw = httpGet("https://api.lyrics.ovh/v1/" + enc(artist) + "/" + enc(title), h, 4500);
             String plain = new JSONObject(raw).optString("lyrics", "").trim();
             if (plain.length() < 30) return null;
             JSONObject o = new JSONObject();

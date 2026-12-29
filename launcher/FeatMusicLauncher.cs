@@ -93,7 +93,7 @@ namespace FeatMusicDesktop
                 if (string.IsNullOrEmpty(appDir))
                 {
                     MessageBox.Show(
-                        "Не найдена папка проекта featMusic (package.json).",
+                        "Не найдена папка проекта featMusic (package.json).\nРаспакуй featMusic.exe рядом с package.json и node_modules (требуется Node.js 20+).",
                         "featMusic",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
@@ -423,8 +423,13 @@ namespace FeatMusicDesktop
                 catch { }
             };
 
-            _webView.CoreWebView2.NavigationCompleted += delegate
+            _webView.CoreWebView2.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
             {
+                if (!e.IsSuccess)
+                {
+                    SetStatus("Сервер не ответил (" + e.WebErrorStatus + "). Попробуй «Перезапустить сервер» в трее.");
+                    return;
+                }
                 if (_splashPanel != null && _splashPanel.Visible)
                 {
                     _webView.Visible = true;
@@ -488,9 +493,9 @@ namespace FeatMusicDesktop
             string currentPath = Environment.GetEnvironmentVariable("PATH") ?? "";
             string binDir = Path.Combine(_appDir, "bin");
             string nodeDir = Path.GetDirectoryName(nodeExe);
-            if (!string.IsNullOrEmpty(nodeDir) && !currentPath.Contains(nodeDir))
+            if (!string.IsNullOrEmpty(nodeDir) && currentPath.IndexOf(nodeDir, StringComparison.OrdinalIgnoreCase) < 0)
                 currentPath = nodeDir + ";" + currentPath;
-            if (Directory.Exists(binDir) && !currentPath.Contains(binDir))
+            if (Directory.Exists(binDir) && currentPath.IndexOf(binDir, StringComparison.OrdinalIgnoreCase) < 0)
                 currentPath = binDir + ";" + currentPath;
 
             psi.EnvironmentVariables["PATH"] = currentPath;
