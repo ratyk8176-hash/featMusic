@@ -300,7 +300,10 @@ async function fetchMegalobiz(artist: string, title: string, duration: number): 
  * Гонка провайдеров: возвращаем ПЕРВЫЙ найденный СИНХРОННЫЙ текст мгновенно,
  * не дожидаясь медленных источников (ускорение с 6–15с до 0.2–2.2с!).
  */
-function raceFastestSynced(jobs: Array<Promise<LyricsResult | null>>): Promise<{
+function raceFastestSynced(
+  jobs: Array<Promise<LyricsResult | null>>,
+  softDeadlineMs = 4500
+): Promise<{
   synced: LyricsResult | null;
   bestPlain: LyricsResult | null;
 }> {
@@ -308,19 +311,26 @@ function raceFastestSynced(jobs: Array<Promise<LyricsResult | null>>): Promise<{
     let remaining = jobs.length;
     let settled = false;
     let bestPlain: LyricsResult | null = null;
+    const finish = (synced: LyricsResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ synced, bestPlain: synced || bestPlain });
+    };
 
     if (remaining === 0) {
       resolve({ synced: null, bestPlain: null });
       return;
     }
 
+    const timer = setTimeout(() => finish(null), softDeadlineMs);
+
     for (const job of jobs) {
       job
         .then((res) => {
           if (settled) return;
           if (res && res.synced.length > 0) {
-            settled = true;
-            resolve({ synced: res, bestPlain: res });
+            finish(res);
             return;
           }
           if (res && res.plain && !bestPlain) {
@@ -331,8 +341,7 @@ function raceFastestSynced(jobs: Array<Promise<LyricsResult | null>>): Promise<{
         .finally(() => {
           remaining--;
           if (!settled && remaining <= 0) {
-            settled = true;
-            resolve({ synced: null, bestPlain });
+            finish(null);
           }
         });
     }
@@ -368,35 +377,46 @@ export async function GET(req: NextRequest) {
   const leadArtist = artistParts[0] || artistRaw;
   const secondArtist = artistParts[1] || "";
 
+  const artistNoSpace = artistRaw.replace(/\s*,\s*/g, ",");
+  const artistCandidates = Array.from(
+    new Set([leadArtist, artistNoSpace, artistRaw, secondArtist].map((s) => s.trim()).filter((s) => s.length >= 2))
+  );
+
   // Двухэтапная стратегия без само-троттлинга LRCLIB:
-  // Этап 1 (обычно 200–500 мс): прямой индекс /api/get БЕЗ duration (lead + second artist) + OVH.
+  // Этап 1 (обычно 200–500 мс): прямой индекс /api/get БЕЗ duration (lead + точный фит без пробелов "FORTUNA 812,elox1m") + OVH.
   const tier1Jobs: Array<Promise<LyricsResult | null>> = [
-    fetchLrcLibGet("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 6000, false),
-    fetchOvh(leadArtist, titleClean, 4500),
+    fetchLrcLibGet("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 3600, false),
+    fetchOvh(leadArtist, titleClean, 2800),
   ];
-  if (secondArtist) {
+  if (artistNoSpace && artistNoSpace !== leadArtist) {
     tier1Jobs.push(
-      fetchLrcLibGet("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 6000, false)
+      fetchLrcLibGet("https://lrclib.net/api", "lrclib", artistNoSpace, artistRaw, titleClean, duration, 3600, false)
     );
   }
-  const tier1 = await raceFastestSynced(tier1Jobs);
+  if (secondArtist && secondArtist !== leadArtist && secondArtist !== artistNoSpace) {
+    tier1Jobs.push(
+      fetchLrcLibGet("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 3600, false)
+    );
+  }
+  const tier1 = await raceFastestSynced(tier1Jobs, 3800);
   if (tier1.synced) {
     writeLyricsCache(cacheKey, tier1.synced);
     return NextResponse.json<LyricsResult>(tier1.synced);
   }
 
-  // Этап 2 (только если /api/get не дал synced): /api/search + соавтор OVH + Megalobiz.
+  // Этап 2 (только если /api/get не дал synced): короткий дедлайн, чтобы НИКОГДА не вешать UI на 12с!
+  const tier2Timeout = tier1.bestPlain ? 2400 : 3800;
   const tier2Jobs: Array<Promise<LyricsResult | null>> = [
-    fetchLrcLibSearch("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, 7500),
+    fetchLrcLibSearch("https://lrclib.net/api", "lrclib", leadArtist, artistRaw, titleClean, duration, tier2Timeout),
     fetchMegalobiz(leadArtist, titleClean, duration),
   ];
-  if (secondArtist) {
+  if (artistCandidates.length > 1 && secondArtist) {
     tier2Jobs.push(
-      fetchLrcLibSearch("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, 7500),
-      fetchOvh(secondArtist, titleClean, 4500)
+      fetchLrcLibSearch("https://lrclib.net/api", "lrclib", secondArtist, artistRaw, titleClean, duration, tier2Timeout),
+      fetchOvh(secondArtist, titleClean, 2400)
     );
   }
-  const tier2 = await raceFastestSynced(tier2Jobs);
+  const tier2 = await raceFastestSynced(tier2Jobs, tier2Timeout + 200);
   const result: LyricsResult =
     tier2.synced ||
     tier1.bestPlain ||

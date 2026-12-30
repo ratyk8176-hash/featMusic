@@ -408,9 +408,65 @@
     z-index: 120; max-width: 90vw; text-align: center; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
   }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* AUTH GATE */
+  #auth-gate {
+    position: fixed; inset: 0; z-index: 200; background: var(--bg);
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    display: flex; align-items: center; justify-content: center;
+    padding: calc(18px + var(--safe-t)) 14px calc(18px + var(--safe-b));
+    background-image: radial-gradient(80% 45% at 50% 8%, rgba(255,90,31,0.12) 0%, transparent 72%);
+  }
+  .auth-card {
+    width: 100%; max-width: 390px; border-radius: 10px;
+    border: 1px solid var(--line2); background: var(--bg2);
+    padding: 20px 18px;
+  }
+  .auth-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 3px; margin: 14px 0 16px;
+  }
+  .auth-tab {
+    height: 34px; border-radius: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted);
+  }
+  .auth-tab.active { background: var(--surf2); color: var(--ink); border: 1px solid var(--line); }
+  .auth-err {
+    margin: 8px 0; padding: 8px 10px; border-radius: 6px;
+    border: 1px solid rgba(255,90,95,0.4); background: rgba(255,90,95,0.12);
+    color: #FF8A8E; font-size: 11.5px;
+  }
+  .auth-check {
+    display: flex; align-items: center; gap: 8px; margin: 8px 0 12px;
+    font-size: 11.5px; color: var(--muted); text-align: left; width: 100%;
+  }
+  .auth-box {
+    width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line2);
+    background: var(--surf); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #121210; flex-shrink: 0;
+  }
+  .auth-box.on { background: var(--accent); border-color: var(--accent); }
+  .pass-wrap { position: relative; }
+  .pass-wrap input { padding-right: 40px; }
+  .pass-eye {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted);
+  }
+  .avatar-btn {
+    width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,90,31,0.45);
+    background: var(--accent-soft); color: var(--accent);
+    font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .auth-note {
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+    font-size: 10.5px; line-height: 1.45; color: var(--muted);
+  }
 </style>
 </head>
 <body>
+<div id="auth-gate" class="hide"></div>
 <div id="app">
   <header class="topbar">
     <div class="brand">
@@ -421,6 +477,7 @@
       <button class="pill-btn accent hide" id="sleep-pill">00:00</button>
       <button class="pill-btn" id="country-pill">RU</button>
       <button class="icon-btn" id="settings-btn" aria-label="Настройки"></button>
+      <button class="avatar-btn hide" id="profile-pill" aria-label="Профиль">G</button>
     </div>
   </header>
 
@@ -556,6 +613,7 @@
       recentSearches: [],
       playCounts: {},
       artistCounts: {},
+      skippedArtists: {},
       totalListenSec: 0,
       eqGains: [0,0,0,0,0,0,0,0,0,0],
       eqPreamp: 0,
@@ -579,6 +637,7 @@
       if (!Array.isArray(d.eqGains) || d.eqGains.length !== 10) d.eqGains = [0,0,0,0,0,0,0,0,0,0];
       if (!Array.isArray(d.eqSlotB) || d.eqSlotB.length !== 10) d.eqSlotB = [8,7,5,2,0,0,0.5,1,1.5,1];
       if (!d.audioFx) d.audioFx = { mode: "normal", speed: 1.0, pitch: 1.0, pitchLinked: true, reverb: 0 };
+      if (!d.skippedArtists || typeof d.skippedArtists !== "object") d.skippedArtists = {};
       return d;
     } catch { return defaultState(); }
   }
@@ -655,6 +714,178 @@
     else toast(text);
   }
 
+  // Auth storage (local Gmail profiles with salted SHA-256)
+  const ACCOUNTS_KEY = "fm_accounts_v1";
+  const SESSION_KEY = "fm_session_v1";
+  let authUser = null, authMode = "register", authPassVis = false, authRemember = true;
+  let authDraftName = "", authDraftEmail = "", authDraftPass = "", authErr = "";
+
+  function loadRawStore(key) {
+    try { return Native ? Native.loadData(key) : localStorage.getItem(key); } catch { return ""; }
+  }
+  function saveRawStore(key, val) {
+    try { if (Native) Native.saveData(key, val); else localStorage.setItem(key, val); } catch {}
+  }
+  function loadAccounts() {
+    try { const r = loadRawStore(ACCOUNTS_KEY); const p = r ? JSON.parse(r) : []; return Array.isArray(p) ? p : []; } catch { return []; }
+  }
+  function saveAccounts(list) { saveRawStore(ACCOUNTS_KEY, JSON.stringify(list)); }
+  function loadSession() {
+    try {
+      const r = loadRawStore(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
+      if (!r) return null;
+      const u = JSON.parse(r);
+      return (u && u.email && u.email.includes("@")) ? u : null;
+    } catch { return null; }
+  }
+  function saveSession(u, remember) {
+    try {
+      const json = JSON.stringify(u);
+      if (remember) { saveRawStore(SESSION_KEY, json); sessionStorage.removeItem(SESSION_KEY); }
+      else { sessionStorage.setItem(SESSION_KEY, json); saveRawStore(SESSION_KEY, ""); }
+    } catch {}
+  }
+  function clearSession() {
+    try { saveRawStore(SESSION_KEY, ""); sessionStorage.removeItem(SESSION_KEY); } catch {}
+  }
+  function validGmail(em) { return /^[a-z0-9._%+-]+@(?:gmail\.com|googlemail\.com)$/i.test(String(em || "").trim()); }
+  function mkSalt() {
+    let s = ""; const chars = "0123456789abcdef";
+    for (let i = 0; i < 16; i++) s += chars[Math.floor(Math.random() * 16)];
+    return s;
+  }
+  function hashPw(pw, salt) {
+    if (Native && Native.sha256) return Native.sha256(pw, salt);
+    const inp = salt + "::featmusic::" + pw;
+    let h1 = 0xdeadbeef ^ inp.length, h2 = 0x41c6ce57 ^ inp.length;
+    for (let i = 0; i < inp.length; i++) {
+      const c = inp.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    return "fb_" + ((h2 >>> 0).toString(16).padStart(8,"0")) + ((h1 >>> 0).toString(16).padStart(8,"0"));
+  }
+  function updateProfilePill() {
+    const p = document.getElementById("profile-pill");
+    if (!p) return;
+    if (authUser) { p.classList.remove("hide"); p.textContent = (authUser.name || authUser.email).slice(0,1).toUpperCase(); }
+    else p.classList.add("hide");
+  }
+  function renderAuthGate() {
+    const gate = document.getElementById("auth-gate");
+    if (!gate) return;
+    const accs = loadAccounts();
+    gate.classList.remove("hide");
+    gate.innerHTML = `<div class="auth-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <div class="brand"><span class="brand-dot"></span><span class="brand-name">featMusic</span></div>
+        <span class="pill-btn" style="height:24px;font-size:9px">v1.0.0</span>
+      </div>
+      <div style="font-size:19px;font-weight:700;letter-spacing:-0.025em">${authMode==="register"?"Регистрация через Gmail":"Вход в аккаунт"}</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:3px">Лайки, плейлисты и личные рекомендации сохраняются за твоим профилем.</div>
+      <div class="auth-tabs">
+        <button class="auth-tab${authMode==="login"?" active":""}" id="au-t-log">Вход</button>
+        <button class="auth-tab${authMode==="register"?" active":""}" id="au-t-reg">Регистрация</button>
+      </div>
+      ${authMode==="login" && accs.length ? `<div style="margin-bottom:11px"><div class="mono" style="font-size:9.5px;color:var(--muted);margin-bottom:5px;text-transform:uppercase">Сохранённые аккаунты</div><div class="chip-row" style="margin:0">${accs.slice(0,4).map((a,i)=>`<button class="chip${authDraftEmail.toLowerCase()===a.email?" active":""}" data-au-pick="${i}">${esc(a.email)}</button>`).join("")}</div></div>` : ""}
+      ${authMode==="register" ? `<div class="field"><label>Имя / ник</label><input id="au-name" value="${esc(authDraftName)}" placeholder="Например, Алекс" autocomplete="name"/></div>` : ""}
+      <div class="field">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+          <label style="margin:0">Почта Gmail</label>
+          <button class="lyr-btn active" id="au-gm" type="button">+@gmail.com</button>
+        </div>
+        <input id="au-email" type="email" value="${esc(authDraftEmail)}" placeholder="name@gmail.com" autocomplete="email"/>
+      </div>
+      <div class="field">
+        <label>Пароль (мин. 6 символов)</label>
+        <div class="pass-wrap">
+          <input id="au-pass" type="${authPassVis?"text":"password"}" value="${esc(authDraftPass)}" placeholder="••••••" autocomplete="${authMode==="register"?"new-password":"current-password"}"/>
+          <button class="pass-eye" id="au-eye" type="button" aria-label="Показать пароль">${authPassVis?"🙈":"👁"}</button>
+        </div>
+      </div>
+      <button class="auth-check" id="au-rem" type="button"><span class="auth-box${authRemember?" on":""}">${authRemember?"✓":""}</span><span>Запомнить вход на телефоне</span></button>
+      ${authErr ? `<div class="auth-err">${esc(authErr)}</div>` : ""}
+      <button class="btn-primary" id="au-go" type="button" style="width:100%;height:42px;justify-content:center">${authMode==="register"?"Создать аккаунт и войти":"Войти в featMusic"}</button>
+      <div class="auth-note">Локальный профиль Gmail: пароль хранится только как SHA-256 хеш с солью на этом телефоне (без сторонних серверов).</div>
+    </div>`;
+
+    const syncDraft = () => {
+      const nEl = document.getElementById("au-name"); if (nEl) authDraftName = nEl.value;
+      const eEl = document.getElementById("au-email"); if (eEl) authDraftEmail = eEl.value;
+      const pEl = document.getElementById("au-pass"); if (pEl) authDraftPass = pEl.value;
+    };
+    document.getElementById("au-t-log").onclick = () => { syncDraft(); authMode="login"; authErr=""; renderAuthGate(); };
+    document.getElementById("au-t-reg").onclick = () => { syncDraft(); authMode="register"; authErr=""; renderAuthGate(); };
+    gate.querySelectorAll("[data-au-pick]").forEach((b) => b.onclick = () => { syncDraft(); authDraftEmail = accs[parseInt(b.getAttribute("data-au-pick"),10)].email; authErr=""; renderAuthGate(); });
+    document.getElementById("au-gm").onclick = () => {
+      syncDraft(); const c = authDraftEmail.trim();
+      authDraftEmail = !c ? "@gmail.com" : c.includes("@") ? (c.split("@")[0] + "@gmail.com") : (c + "@gmail.com");
+      renderAuthGate();
+    };
+    document.getElementById("au-eye").onclick = () => { syncDraft(); authPassVis = !authPassVis; renderAuthGate(); };
+    document.getElementById("au-rem").onclick = () => { syncDraft(); authRemember = !authRemember; renderAuthGate(); };
+    document.getElementById("au-go").onclick = () => {
+      syncDraft(); authErr = "";
+      const em = authDraftEmail.trim().toLowerCase(), pw = authDraftPass;
+      if (!validGmail(em)) { authErr = "Введи корректный адрес @gmail.com"; renderAuthGate(); return; }
+      if (pw.length < 6) { authErr = "Пароль должен быть не короче 6 символов"; renderAuthGate(); return; }
+      const list = loadAccounts();
+      const ex = list.find((a) => a.email === em);
+      if (authMode === "register") {
+        if (ex) { authErr = "Этот Gmail уже есть — нажми «Вход»"; authMode="login"; renderAuthGate(); return; }
+        const salt = mkSalt(), hash = hashPw(pw, salt);
+        const created = { id: "gm_" + Date.now().toString(36), email: em, name: (authDraftName.trim() || em.split("@")[0]).slice(0, 32), salt, hash, createdAt: Date.now() };
+        saveAccounts([created, ...list].slice(0, 12));
+        authUser = { id: created.id, email: created.email, name: created.name, createdAt: created.createdAt };
+      } else {
+        if (!ex) { authErr = "Аккаунт не найден — переключись на «Регистрация»"; renderAuthGate(); return; }
+        if (hashPw(pw, ex.salt) !== ex.hash) { authErr = "Неверный пароль"; renderAuthGate(); return; }
+        authUser = { id: ex.id, email: ex.email, name: ex.name, createdAt: ex.createdAt };
+      }
+      saveSession(authUser, authRemember);
+      authDraftPass = "";
+      gate.classList.add("hide"); gate.innerHTML = "";
+      updateProfilePill();
+      toast("Привет, " + authUser.name + "!");
+      loadHome();
+    };
+  }
+  function openProfileSheet() {
+    if (!authUser) return;
+    const totalPlays = Object.values(state.playCounts || {}).reduce((a, b) => a + b, 0);
+    const mins = Math.round((state.totalListenSec || 0) / 60);
+    openSheet(`<div class="sheet-head"><div class="sheet-title">Профиль Gmail</div><button class="icon-btn" id="sh-x">${ICONS.close}</button></div>
+      <div class="fx-card" style="display:flex;align-items:center;gap:12px">
+        <div class="avatar-btn" style="width:44px;height:44px;font-size:17px">${esc((authUser.name||authUser.email).slice(0,1).toUpperCase())}</div>
+        <div style="min-width:0;flex:1"><div style="font-size:15px;font-weight:700" class="trunc">${esc(authUser.name)}</div><div class="mono trunc" style="font-size:10.5px;color:var(--muted)">${esc(authUser.email)}</div></div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-num">${totalPlays}</div><div class="stat-lbl">запусков</div></div>
+        <div class="stat-box"><div class="stat-num">${mins}</div><div class="stat-lbl">минут</div></div>
+        <div class="stat-box"><div class="stat-num">${state.likes.length}</div><div class="stat-lbl">лайков</div></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <button class="btn-ghost" id="pr-sw" style="justify-content:center">Сменить аккаунт</button>
+        <button class="btn-danger" id="pr-out" style="height:36px">Выйти из аккаунта</button>
+      </div>`, () => {
+      document.getElementById("sh-x").onclick = closeSheet;
+      const doOut = () => {
+        if (Native && Native.pause) Native.pause();
+        playing = false; clearSession(); authUser = null; authMode = "login"; authErr = "";
+        closeSheet(); updateProfilePill(); renderAuthGate();
+      };
+      document.getElementById("pr-sw").onclick = doOut;
+      document.getElementById("pr-out").onclick = doOut;
+    });
+  }
+
+  function computePenalized(limit = 12) {
+    return Object.entries(state.skippedArtists || {})
+      .filter((e) => e[1] >= 2)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map((e) => e[0]);
+  }
+
   // Taste Engine
   function computeTasteSeeds(limit = 6) {
     const scores = new Map();
@@ -718,7 +949,8 @@
     homeLoading = true; homeError = "";
     if (tab === "home") renderView();
     const seeds = computeTasteSeeds(5);
-    const data = await callNative("getHome", [state.country, JSON.stringify(seeds)], 14000);
+    const penalize = computePenalized(12);
+    const data = await callNative("getHome", [state.country, JSON.stringify(seeds), JSON.stringify(penalize)], 14000);
     homeLoading = false;
     if (!data || (!Array.isArray(data.chart) && !Array.isArray(data.recommended))) {
       homeError = Native ? "Не удалось загрузить чарт. Проверь интернет." : "Режим предпросмотра (браузер)";
@@ -803,7 +1035,8 @@
     refillBusy = true;
     const seeds = seedList && seedList.length ? seedList : (currentTrack ? [currentTrack.artist.split(/[,&]/)[0].trim(), ...computeTasteSeeds(4)] : computeTasteSeeds(5));
     const excl = queue.slice(-40).map(trackKey); if (currentTrack) excl.push(trackKey(currentTrack));
-    const data = await callNative("getRadio", [JSON.stringify([...new Set(seeds)].slice(0, 6)), JSON.stringify(excl), 12, !!playlistOnly], 13000);
+    const penalize = computePenalized(12);
+    const data = await callNative("getRadio", [JSON.stringify([...new Set(seeds)].slice(0, 6)), JSON.stringify(excl), 12, !!playlistOnly, JSON.stringify(penalize)], 13000);
     refillBusy = false;
     if (data && Array.isArray(data.tracks) && data.tracks.length) {
       const have = new Set(queue.map(trackKey));
@@ -847,7 +1080,7 @@
     if (seedTrack) { startTrack(seedTrack, [seedTrack], 0); refillAutoQueue(seeds, false); }
     else {
       toast("Собираю Мою волну…");
-      const data = await callNative("getRadio", [JSON.stringify(seeds.slice(0, 6)), "[]", 18, false], 13000);
+      const data = await callNative("getRadio", [JSON.stringify(seeds.slice(0, 6)), "[]", 18, false, JSON.stringify(computePenalized(12))], 13000);
       const list = (data && data.tracks) || [];
       if (list.length) startTrack(list[0], list, 0);
       else if (homeData.chart.length) startTrack(homeData.chart[0], homeData.chart, 0);
@@ -857,6 +1090,13 @@
 
   function playNext(fromEnd = false) {
     if (!queue.length) return;
+    if (!fromEnd && currentTrack && posMs >= 800 && posMs < 12000 && durMs > 30000) {
+      const lead = String(currentTrack.artist || "").split(/[,&]/)[0].trim().toLowerCase();
+      if (lead.length >= 2) {
+        state.skippedArtists[lead] = (state.skippedArtists[lead] || 0) + 1;
+        saveState();
+      }
+    }
     if (fromEnd && repeatMode === "one" && currentTrack) { startTrack(currentTrack, queue, qIndex); return; }
     let ni = shuffleOn && queue.length > 2 ? Math.floor(Math.random() * queue.length) : qIndex + 1;
     if (shuffleOn && queue.length > 2 && ni === qIndex) ni = (ni + 1) % queue.length;
@@ -892,6 +1132,8 @@
   };
   window.__FM_SERVICE_READY = (info) => { if (info) engineInfoText = info; applyEqToNative(); applyFxToNative(); };
   window.__FM_BACK = () => {
+    const gate = document.getElementById("auth-gate");
+    if (gate && !gate.classList.contains("hide")) return false;
     if (activeSheet) { closeSheet(); return true; }
     if (ovOpen) { setOverlayOpen(false); return true; }
     if (tab === "library" && activePlId) { activePlId = null; renderView(); return true; }
@@ -1160,7 +1402,7 @@
     document.getElementById("pl-rec").onclick = async () => {
       const seeds = computePlaylistSeeds(pl, 5); if (!seeds.length) { toast("Добавь хотя бы 1 трек"); return; }
       toast("Подбираю по плейлисту…");
-      const data = await callNative("getRadio", [JSON.stringify(seeds), JSON.stringify(tracks.map(trackKey)), 12, true], 13000);
+      const data = await callNative("getRadio", [JSON.stringify(seeds), JSON.stringify(tracks.map(trackKey)), 12, true, JSON.stringify(computePenalized(12))], 13000);
       const recs = (data && data.tracks) || []; if (!recs.length) { toast("Похожие не найдены"); return; }
       startTrack(recs[0], recs, 0);
     };
@@ -1174,7 +1416,7 @@
   async function createSmartMix() {
     const seeds = computeTasteSeeds(5); if (!seeds.length) seeds.push("MACAN","madk1d","Big Baby Tape");
     toast("Собираю Умный микс…");
-    const data = await callNative("getRadio", [JSON.stringify(seeds), "[]", 18, false], 13000);
+    const data = await callNative("getRadio", [JSON.stringify(seeds), "[]", 18, false, JSON.stringify(computePenalized(12))], 13000);
     const list = (data && data.tracks) || []; if (!list.length) { toast("Не удалось собрать"); return; }
     const pl = { id:"pl_"+Date.now(), name:"Умный микс · "+seeds[0], description:"По: "+seeds.slice(0,3).join(", "), color:PL_COLORS[Math.floor(Math.random()*PL_COLORS.length)], pinned:false, tracks:list, updatedAt:Date.now() };
     state.playlists.unshift(pl); saveState(); activePlId = pl.id; renderView(); toast("Умный микс создан!");
@@ -1487,7 +1729,12 @@
   function toggleLike(t) {
     if (!t) return; const k=trackKey(t);
     if (isLiked(t)) { state.likes=state.likes.filter((x)=>trackKey(x)!==k); toast("Убрано из любимых"); }
-    else { state.likes.unshift(t); toast("В любимых ♥"); }
+    else {
+      state.likes.unshift(t);
+      const lead = String(t.artist||"").split(/[,&]/)[0].trim().toLowerCase();
+      if (lead && state.skippedArtists[lead]) delete state.skippedArtists[lead];
+      toast("В любимых ♥");
+    }
     saveState(); updateMiniAndOverlayChrome(); if (tab==="library"&&libSub==="likes") renderView();
   }
 
@@ -1500,6 +1747,7 @@
     document.getElementById("sleep-pill").onclick = () => { setOverlayOpen(true); ovTab="fx"; renderOvBody(); };
     document.getElementById("settings-btn").innerHTML = ICONS.gear;
     document.getElementById("settings-btn").onclick = openSettings;
+    document.getElementById("profile-pill").onclick = openProfileSheet;
     document.getElementById("mini-play-btn").innerHTML = ICONS.play;
     document.getElementById("mini-next-btn").innerHTML = ICONS.next;
     document.getElementById("mini-open").onclick = () => setOverlayOpen(true);
@@ -1543,7 +1791,11 @@
     sr.onchange = () => { if (Native) Native.seekTo(Math.round((parseInt(sr.value,10)/1000)*durMs)); isSeeking = false; };
 
     if (Native && Native.getEngineInfo) { try { engineInfoText = Native.getEngineInfo(); } catch {} }
-    startPollLoop(); applyEqToNative(); applyFxToNative(); updateMiniAndOverlayChrome(); loadHome();
+    startPollLoop(); applyEqToNative(); applyFxToNative(); updateMiniAndOverlayChrome();
+    authUser = loadSession();
+    updateProfilePill();
+    if (authUser) { loadHome(); }
+    else { if (loadAccounts().length > 0) authMode = "login"; renderAuthGate(); }
   }
   initUI();
 })();

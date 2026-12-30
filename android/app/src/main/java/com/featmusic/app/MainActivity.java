@@ -23,6 +23,8 @@ import android.webkit.WebViewClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -136,11 +138,12 @@ public class MainActivity extends Activity {
 
     private final class NativeBridge {
         @JavascriptInterface
-        public void getHome(String reqId, String country, String seedsJson) {
+        public void getHome(String reqId, String country, String seedsJson, String penalizeJson) {
             bg.execute(() -> {
                 try {
                     JSONArray seeds = (seedsJson == null || seedsJson.isEmpty()) ? new JSONArray() : new JSONArray(seedsJson);
-                    JSONObject data = ApiClient.getHomeFeed(country, seeds);
+                    JSONArray penalize = (penalizeJson == null || penalizeJson.isEmpty()) ? new JSONArray() : new JSONArray(penalizeJson);
+                    JSONObject data = ApiClient.getHomeFeed(country, seeds, penalize);
                     emitJs("window.__FM_RESOLVE && window.__FM_RESOLVE(" + quote(reqId) + "," + quote(data.toString()) + ")");
                 } catch (Exception e) {
                     emitJs("window.__FM_RESOLVE && window.__FM_RESOLVE(" + quote(reqId) + ",'{\"chart\":[],\"recommended\":[]}')");
@@ -157,12 +160,13 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void getRadio(String reqId, String seedsJson, String excludeJson, int limit, boolean playlistOnly) {
+        public void getRadio(String reqId, String seedsJson, String excludeJson, int limit, boolean playlistOnly, String penalizeJson) {
             bg.execute(() -> {
                 try {
                     JSONArray seeds = (seedsJson == null || seedsJson.isEmpty()) ? new JSONArray() : new JSONArray(seedsJson);
                     JSONArray excl = (excludeJson == null || excludeJson.isEmpty()) ? new JSONArray() : new JSONArray(excludeJson);
-                    JSONObject data = ApiClient.getRadio(seeds, excl, limit, playlistOnly);
+                    JSONArray penalize = (penalizeJson == null || penalizeJson.isEmpty()) ? new JSONArray() : new JSONArray(penalizeJson);
+                    JSONObject data = ApiClient.getRadio(seeds, excl, limit, playlistOnly, penalize);
                     emitJs("window.__FM_RESOLVE && window.__FM_RESOLVE(" + quote(reqId) + "," + quote(data.toString()) + ")");
                 } catch (Exception e) {
                     emitJs("window.__FM_RESOLVE && window.__FM_RESOLVE(" + quote(reqId) + ",'{\"tracks\":[]}')");
@@ -253,6 +257,20 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getEngineInfo() { return service != null ? service.getEngineInfo() : "ExoPlayer 1.4 · OkHttp 4"; }
+
+        @JavascriptInterface
+        public String sha256(String input, String salt) {
+            try {
+                String payload = (salt == null ? "" : salt) + "::featmusic::" + (input == null ? "" : input);
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] digest = md.digest(payload.getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder(digest.length * 2);
+                for (byte b : digest) hex.append(String.format("%02x", b & 0xff));
+                return hex.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
 
         @JavascriptInterface
         public void shareText(String subject, String text) {

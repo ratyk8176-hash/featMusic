@@ -14,8 +14,10 @@ import {
   LayoutGrid,
   Pin,
   X,
+  LogOut,
+  Users,
 } from "lucide-react";
-import type { Playlist, Track } from "@/lib/types";
+import type { AuthUser, Playlist, Track } from "@/lib/types";
 import { BrandLogo } from "./BrandLogo";
 
 export type AppView =
@@ -42,6 +44,9 @@ interface SidebarProps {
   onNavigate: (view: AppView) => void;
   onCreatePlaylist: () => void;
   onExpandNowPlaying?: () => void;
+  authUser?: AuthUser | null;
+  onLogout?: () => void;
+  onSwitchAccount?: () => void;
 }
 
 export function Sidebar({
@@ -57,6 +62,9 @@ export function Sidebar({
   onNavigate,
   onCreatePlaylist,
   onExpandNowPlaying,
+  authUser = null,
+  onLogout,
+  onSwitchAccount,
 }: SidebarProps) {
   const go = (next: AppView) => {
     onNavigate(next);
@@ -254,7 +262,7 @@ export function Sidebar({
               onExpandNowPlaying?.();
               onCloseMobile();
             }}
-            className="mx-3 mb-3 flex items-center gap-2.5 overflow-hidden rounded-lg bg-gradient-to-r from-accent/[0.14] via-surface to-surface p-2 text-left hairline-box border-accent/25 hover:border-accent/55 transition-colors shrink-0"
+            className="mx-3 mb-2.5 flex items-center gap-2.5 overflow-hidden rounded-lg bg-gradient-to-r from-accent/[0.14] via-surface to-surface p-2 text-left hairline-box border-accent/25 hover:border-accent/55 transition-colors shrink-0"
           >
             <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md bg-bg hairline-box">
               {currentTrack.coverUrl ? (
@@ -282,6 +290,56 @@ export function Sidebar({
           </motion.button>
         )}
       </AnimatePresence>
+
+      {/* Профиль Gmail */}
+      {authUser && (
+        <div className="mx-3 mb-3 flex items-center gap-2 rounded-md bg-surface/80 p-2 hairline-box shrink-0">
+          {authUser.picture ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={authUser.picture}
+              alt={authUser.name}
+              className="h-8 w-8 shrink-0 rounded-full object-cover hairline-box"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/20 font-mono text-[11px] font-bold text-accent ring-1 ring-accent/35">
+              {(authUser.name || authUser.email).slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[11.5px] font-medium text-ink">{authUser.name}</div>
+            <div className="truncate font-mono text-[9px] text-ink-muted">{authUser.email}</div>
+          </div>
+          {onSwitchAccount && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile();
+                onSwitchAccount();
+              }}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-ink/5 hover:text-ink"
+              title="Сменить аккаунт"
+              aria-label="Сменить аккаунт"
+            >
+              <Users className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onLogout && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile();
+                onLogout();
+              }}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-ink/5 hover:text-accent"
+              title="Выйти"
+              aria-label="Выйти"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
     </aside>
     );
   };

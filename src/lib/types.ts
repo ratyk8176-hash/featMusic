@@ -212,6 +212,15 @@ export interface StreamResolution {
   canAnalyzeCors?: boolean;
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string;
+  authMethod: "google-oauth" | "local-gmail";
+  createdAt: number;
+}
+
 export interface AppSettings {
   country: CountryCode;
   prioritizeFullTracks: boolean;

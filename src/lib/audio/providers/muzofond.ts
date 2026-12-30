@@ -81,11 +81,18 @@ function parseMuzofondHtml(html: string): MuzofondCandidate[] {
 async function fetchMuzofondCandidates(
   query: string
 ): Promise<{ ok: boolean; candidates: MuzofondCandidate[] }> {
+  // Очищаем ?, !, кавычки (иначе muzofond отдаёт 404 на "валкер? Её Ноги"!)
+  const cleanQ = query
+    .replace(/[^\p{L}\p{N}\s'-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleanQ.length < 2) return { ok: true, candidates: [] };
   try {
-    const res = await fetch(`https://muzofond.fm/search/${encodeURIComponent(query)}`, {
+    const res = await fetch(`https://muzofond.fm/search/${encodeURIComponent(cleanQ)}`, {
       headers: { "User-Agent": UA, Accept: "text/html" },
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(5000),
     });
+    if (res.status === 404) return { ok: true, candidates: [] };
     if (!res.ok) return { ok: false, candidates: [] };
     const html = await res.text();
     if (/cf-challenge|g-recaptcha|h-captcha|<title>[^<]*captcha/i.test(html)) {

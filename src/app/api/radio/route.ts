@@ -23,6 +23,11 @@ export async function GET(req: NextRequest) {
       .map((s) => s.trim())
       .filter((s) => s.length >= 2)
       .slice(0, 160);
+    const penalizedArtists = (searchParams.get("penalize") || "")
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2)
+      .slice(0, 20);
     const rawLimit = Number(searchParams.get("limit") || 14);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 4), 24) : 14;
     const tracks = await compositeCatalog.getAutoplayTracks({
@@ -31,6 +36,7 @@ export async function GET(req: NextRequest) {
       title,
       seedArtists,
       exclude,
+      penalizedArtists,
       limit,
       prioritizeUserTaste: mode === "taste",
       playlistOnly: mode === "playlist",

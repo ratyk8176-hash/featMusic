@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
   const country = getCountryOption(searchParams.get("country")).code;
   const seedsRaw = searchParams.get("seeds") || "";
   const excludeRaw = searchParams.get("exclude") || "";
+  const penalizeRaw = searchParams.get("penalize") || "";
   const refresh = searchParams.get("refresh") === "1";
 
   const seeds = seedsRaw
@@ -23,6 +24,16 @@ export async function GET(req: NextRequest) {
     .filter((s) => s.length >= 2)
     .slice(0, 120);
 
-  const feed = await compositeCatalog.getHomeFeed(country, seeds, { exclude, refresh });
+  const penalizedArtists = penalizeRaw
+    .split("|")
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2)
+    .slice(0, 20);
+
+  const feed = await compositeCatalog.getHomeFeed(country, seeds, {
+    exclude,
+    penalizedArtists,
+    refresh,
+  });
   return NextResponse.json(feed);
 }

@@ -247,6 +247,18 @@ public final class ApiClient {
         return title.replaceAll("\\([^)]*\\)", " ").replaceAll("\\[[^\\]]*\\]", " ").replaceAll("\\s+", " ").trim();
     }
 
+    private static final String[] HITMO_BASES = {"https://eu.hitmotop.com", "https://rus.hitmotop.com"};
+
+    private static String sanitizeSearchToken(String q) {
+        if (q == null) return "";
+        return q.replaceAll("[^\\p{L}\\p{N}\\s'&.-]+", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String sanitizeMuzofondQuery(String q) {
+        if (q == null) return "";
+        return q.replaceAll("[^\\p{L}\\p{N}\\s'-]+", " ").replaceAll("\\s+", " ").trim();
+    }
+
     private static String expandAliases(String raw) {
         String s = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
         for (Map.Entry<String, String> e : ALIASES.entrySet()) {
@@ -336,7 +348,7 @@ public final class ApiClient {
 
     // ---------- CHARTS & HOME ----------
 
-    public static JSONObject getHomeFeed(String country, JSONArray seedsArr) {
+    public static JSONObject getHomeFeed(String country, JSONArray seedsArr, JSONArray penalizeArr) {
         JSONObject result = new JSONObject();
         try {
             String cc = country == null || country.isEmpty() ? "RU" : country.toUpperCase(Locale.ROOT);
@@ -350,6 +362,13 @@ public final class ApiClient {
                     if (s.length() >= 2) seeds.add(s);
                 }
             }
+            Set<String> penalized = new HashSet<>();
+            if (penalizeArr != null) {
+                for (int i = 0; i < penalizeArr.length(); i++) {
+                    String p = norm(penalizeArr.optString(i, ""));
+                    if (p.length() >= 2) penalized.add(p);
+                }
+            }
             if (seeds.isEmpty()) {
                 if ("RU".equals(cc) || "KZ".equals(cc)) {
                     seeds.addAll(Arrays.asList("MACAN", "madk1d", "Big Baby Tape", "FORTUNA 812"));
@@ -359,7 +378,7 @@ public final class ApiClient {
             }
 
             List<String> finalSeeds = seeds;
-            Future<List<JSONObject>> recF = POOL.submit(() -> buildRecommendations(finalSeeds, Collections.emptySet(), 18, false));
+            Future<List<JSONObject>> recF = POOL.submit(() -> buildRecommendations(finalSeeds, Collections.emptySet(), penalized, 18, false));
 
             List<JSONObject> chart = safeGet(chartF, new ArrayList<>());
             Set<String> chartFps = new HashSet<>();
@@ -497,18 +516,23 @@ public final class ApiClient {
             String cc = country == null ? "RU" : country.toUpperCase(Locale.ROOT);
 
             Future<List<JSONObject>> dzF = POOL.submit(() -> searchDeezer(expanded, 16));
-            Future<List<JSONObject>> ymF = ("RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc))
-                    ? POOL.submit(() -> searchYandex(q, 8))
+            boolean isCis = "RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc);
+            Future<List<JSONObject>> ymF = isCis
+                    ? POOL.submit(() -> searchYandex(q, 14))
                     : POOL.submit(() -> new ArrayList<JSONObject>());
             Future<List<JSONObject>> itF = POOL.submit(() -> searchItunes(expanded, cc, 10));
-            Future<List<JSONObject>> mzF = ("RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc))
-                    ? POOL.submit(() -> searchMuzofondTracks(expanded, 6))
+            Future<List<JSONObject>> mzF = isCis
+                    ? POOL.submit(() -> searchMuzofondTracks(expanded, 8))
+                    : POOL.submit(() -> new ArrayList<JSONObject>());
+            Future<List<JSONObject>> hmF = isCis
+                    ? POOL.submit(() -> searchHitmoTracks(expanded, 6))
                     : POOL.submit(() -> new ArrayList<JSONObject>());
 
             List<JSONObject> dz = safeGet(dzF, new ArrayList<>());
             List<JSONObject> ym = safeGet(ymF, new ArrayList<>());
             List<JSONObject> it = safeGet(itF, new ArrayList<>());
             List<JSONObject> mz = safeGet(mzF, new ArrayList<>());
+            List<JSONObject> hm = safeGet(hmF, new ArrayList<>());
 
             Map<String, JSONObject> dedup = new LinkedHashMap<>();
             List<JSONObject> merged = new ArrayList<>();
@@ -516,6 +540,7 @@ public final class ApiClient {
             merged.addAll(ym);
             merged.addAll(it);
             merged.addAll(mz);
+            merged.addAll(hm);
             for (JSONObject t : merged) {
                 String fp = fingerprint(t.optString("artist"), t.optString("title"));
                 JSONObject prev = dedup.get(fp);
@@ -569,10 +594,10 @@ public final class ApiClient {
                     topFps.add(fingerprint(top.get(i).optString("artist"), top.get(i).optString("title")));
                 }
                 List<String> oneSeed = Collections.singletonList(seed.optString("artist").split("[,&]")[0].trim());
-                similar = buildRecommendations(oneSeed, topFps, 14, false);
+                similar = buildRecommendations(oneSeed, topFps, Collections.emptySet(), 14, false);
             }
 
-            result.put("tracks", new JSONArray(top.subList(0, Math.min(8, top.size()))));
+            result.put("tracks", new JSONArray(top.subList(0, Math.min(12, top.size()))));
             result.put("similarTracks", new JSONArray(similar));
             result.put("didYouMean", didYouMean == null ? JSONObject.NULL : didYouMean);
         } catch (Exception e) {
@@ -684,7 +709,7 @@ public final class ApiClient {
 
     // ---------- RECOMMENDATIONS ----------
 
-    public static JSONObject getRadio(JSONArray seedsArr, JSONArray excludeArr, int limit, boolean playlistOnly) {
+    public static JSONObject getRadio(JSONArray seedsArr, JSONArray excludeArr, int limit, boolean playlistOnly, JSONArray penalizeArr) {
         JSONObject res = new JSONObject();
         try {
             List<String> seeds = new ArrayList<>();
@@ -701,7 +726,14 @@ public final class ApiClient {
                     if (!x.isEmpty()) excl.add(x);
                 }
             }
-            List<JSONObject> tracks = buildRecommendations(seeds, excl, Math.min(20, Math.max(4, limit)), playlistOnly);
+            Set<String> penalized = new HashSet<>();
+            if (penalizeArr != null) {
+                for (int i = 0; i < penalizeArr.length(); i++) {
+                    String p = norm(penalizeArr.optString(i, ""));
+                    if (p.length() >= 2) penalized.add(p);
+                }
+            }
+            List<JSONObject> tracks = buildRecommendations(seeds, excl, penalized, Math.min(20, Math.max(4, limit)), playlistOnly);
             res.put("tracks", new JSONArray(tracks));
         } catch (Exception e) {
             try { res.put("tracks", new JSONArray()); } catch (Exception ignored) {}
@@ -709,7 +741,7 @@ public final class ApiClient {
         return res;
     }
 
-    private static List<JSONObject> buildRecommendations(List<String> rawSeeds, Set<String> excludeFps, int limit, boolean playlistOnly) {
+    private static List<JSONObject> buildRecommendations(List<String> rawSeeds, Set<String> excludeFps, Set<String> penalized, int limit, boolean playlistOnly) {
         List<String> seedIds = new ArrayList<>();
         Set<String> seedNorms = new HashSet<>();
         int ruCount = 0;
@@ -731,21 +763,61 @@ public final class ApiClient {
         }
 
         Map<String, Integer> coOcc = new HashMap<>();
+        Set<String> discoveredCollabs = new HashSet<>();
         Map<String, JSONObject> pool = new LinkedHashMap<>();
         List<Future<List<JSONObject>>> radFutures = new ArrayList<>();
         for (String aid : seedIds) {
             radFutures.add(POOL.submit(() -> fetchDeezerArtistRadio(aid, 16)));
         }
+        if (mostlyRu) {
+            for (int i = 0; i < Math.min(4, rawSeeds.size()); i++) {
+                String sn = rawSeeds.get(i);
+                radFutures.add(POOL.submit(() -> searchYandex(sn, 10)));
+            }
+        }
         for (Future<List<JSONObject>> f : radFutures) {
             List<JSONObject> batch = safeGet(f, new ArrayList<>());
             Set<String> seenArt = new HashSet<>();
             for (JSONObject t : batch) {
-                String lead = norm(t.optString("artist").split("[,&]")[0]);
+                String[] artParts = t.optString("artist").split("\\s*(?:,|&|\\bfeat\\.?|\\bft\\.?)\\s*");
+                String lead = artParts.length > 0 ? norm(artParts[0]) : "";
                 if (!lead.isEmpty() && seenArt.add(lead)) {
                     coOcc.put(lead, coOcc.getOrDefault(lead, 0) + 1);
                 }
+                boolean hasSeed = false;
+                for (String p : artParts) {
+                    String pn = norm(p);
+                    if (pn.length() >= 2 && seedNorms.contains(pn)) { hasSeed = true; break; }
+                }
+                if (hasSeed && artParts.length >= 2) {
+                    for (int k = 1; k < Math.min(3, artParts.length); k++) {
+                        String cn = norm(artParts[k]);
+                        if (cn.length() >= 2 && !seedNorms.contains(cn) && !penalized.contains(cn)) {
+                            discoveredCollabs.add(cn);
+                        }
+                    }
+                }
                 String fp = fingerprint(t.optString("artist"), t.optString("title"));
-                if (!pool.containsKey(fp)) pool.put(fp, t);
+                if (!pool.containsKey(fp)) {
+                    // Collapse collab dupes like "Юпи - Ангел" vs "mermiledim, Юпи - Ангел"
+                    String tn = norm(stripParens(t.optString("title")));
+                    int td = t.optInt("duration", 0);
+                    boolean dupFound = false;
+                    if (tn.length() >= 2) {
+                        for (JSONObject prev : pool.values()) {
+                            if (!tn.equals(norm(stripParens(prev.optString("title"))))) continue;
+                            int pd = prev.optInt("duration", 0);
+                            if (td > 0 && pd > 0 && Math.abs(td - pd) > 8) continue;
+                            String pna = norm(prev.optString("artist"));
+                            for (String ap : artParts) {
+                                String apn = norm(ap);
+                                if (apn.length() >= 2 && pna.contains(apn)) { dupFound = true; break; }
+                            }
+                            if (dupFound) break;
+                        }
+                    }
+                    if (!dupFound) pool.put(fp, t);
+                }
             }
         }
 
@@ -762,15 +834,27 @@ public final class ApiClient {
             String lead = t.optString("artist").split("[,&]")[0].trim();
             String lk = norm(lead);
             int co = coOcc.getOrDefault(lk, 1);
-            if (mostlyRu && !seedNorms.contains(lk) && !isRuArtist(lead) && !t.optString("title").matches(".*[\\u0400-\\u04FF].*") && co < 2) {
+            if (mostlyRu && !seedNorms.contains(lk) && !discoveredCollabs.contains(lk) && !isRuArtist(lead) && !t.optString("title").matches(".*[\\u0400-\\u04FF].*") && co < 2) {
                 continue;
             }
             filtered.add(t);
         }
 
+        List<JSONObject> withoutPenalized = new ArrayList<>();
+        for (JSONObject t : filtered) {
+            boolean skip = false;
+            if (!penalized.isEmpty()) {
+                for (String p : t.optString("artist").split("\\s*(?:,|&|\\bfeat\\.?|\\bft\\.?)\\s*")) {
+                    if (penalized.contains(norm(p))) { skip = true; break; }
+                }
+            }
+            if (!skip) withoutPenalized.add(t);
+        }
+        if (withoutPenalized.size() >= 6) filtered = withoutPenalized;
+
         Collections.sort(filtered, (a, b) -> {
-            double sa = recScore(a, seedNorms, coOcc, playlistOnly);
-            double sb = recScore(b, seedNorms, coOcc, playlistOnly);
+            double sa = recScore(a, seedNorms, discoveredCollabs, penalized, coOcc, playlistOnly);
+            double sb = recScore(b, seedNorms, discoveredCollabs, penalized, coOcc, playlistOnly);
             return Double.compare(sb, sa);
         });
 
@@ -787,12 +871,21 @@ public final class ApiClient {
         return out;
     }
 
-    private static double recScore(JSONObject t, Set<String> seedNorms, Map<String, Integer> coOcc, boolean playlistOnly) {
-        String lk = norm(t.optString("artist").split("[,&]")[0]);
+    private static double recScore(JSONObject t, Set<String> seedNorms, Set<String> collabs, Set<String> penalized, Map<String, Integer> coOcc, boolean playlistOnly) {
+        String[] parts = t.optString("artist").split("\\s*(?:,|&|\\bfeat\\.?|\\bft\\.?)\\s*");
+        String lk = parts.length > 0 ? norm(parts[0]) : "";
         int co = coOcc.getOrDefault(lk, 1);
-        double rank = Math.max(40000, t.optInt("rawRank", 0));
-        double boost = 1.0 + Math.min(2, co - 1) * 0.45;
-        if (seedNorms.contains(lk)) boost *= (playlistOnly ? 1.38 : 1.32);
+        double rank = Math.max(45000, t.optInt("rawRank", 0));
+        double boost = 1.0 + Math.min(2, co - 1) * 0.42;
+        if (seedNorms.contains(lk)) boost *= (playlistOnly ? 1.38 : 1.34);
+        else {
+            for (String p : parts) {
+                if (collabs.contains(norm(p))) { boost *= 1.25; break; }
+            }
+        }
+        for (String p : parts) {
+            if (penalized.contains(norm(p))) { boost *= 0.16; break; }
+        }
         return rank * boost * (0.88 + Math.random() * 0.24);
     }
 
@@ -889,13 +982,23 @@ public final class ApiClient {
         return winner;
     }
 
+    private static String fetchMuzofondHtml(String rawQuery, int timeoutMs) {
+        String cleaned = sanitizeMuzofondQuery(rawQuery);
+        if (cleaned.length() < 2) return "";
+        try {
+            return httpGet("https://muzofond.fm/search/" + enc(cleaned), null, timeoutMs);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static List<JSONObject> searchMuzofondTracks(String rawQuery, int limit) {
         List<JSONObject> out = new ArrayList<>();
         try {
-            String cleaned = rawQuery == null ? "" : rawQuery.trim();
+            String cleaned = sanitizeMuzofondQuery(rawQuery);
             if (cleaned.length() < 2) return out;
-            String html = httpGet("https://muzofond.fm/search/" + enc(cleaned), null, 4500);
-            if (CAPTCHA_RE.matcher(html).find()) return out;
+            String html = fetchMuzofondHtml(cleaned, 4500);
+            if (html.isEmpty() || CAPTCHA_RE.matcher(html).find()) return out;
             String[] parts = MZ_SPLIT_RE.split(html);
             String nq = norm(cleaned);
             String[] qWords = nq.split(" ");
@@ -935,13 +1038,13 @@ public final class ApiClient {
     private static ResolvedStream searchMuzofondBest(String artist, String title, int expectedDur) {
         try {
             String q = expandAliases((artist + " " + title).trim());
-            String html = httpGet("https://muzofond.fm/search/" + enc(q), null, 5200);
-            if (CAPTCHA_RE.matcher(html).find()) return null;
-            String[] parts = MZ_SPLIT_RE.split(html);
+            String html = fetchMuzofondHtml(q, 5000);
+            if (!html.isEmpty() && CAPTCHA_RE.matcher(html).find()) return null;
+            String[] parts = html.isEmpty() ? new String[0] : MZ_SPLIT_RE.split(html);
             if (parts.length <= 1 && !artist.isEmpty()) {
                 String lead = artist.split(" ")[0];
-                html = httpGet("https://muzofond.fm/search/" + enc((lead + " " + title).trim()), null, 4800);
-                if (CAPTCHA_RE.matcher(html).find()) return null;
+                html = fetchMuzofondHtml((lead + " " + title).trim(), 4800);
+                if (html.isEmpty() || CAPTCHA_RE.matcher(html).find()) return null;
                 parts = MZ_SPLIT_RE.split(html);
             }
             double bestScore = -10;
@@ -967,17 +1070,80 @@ public final class ApiClient {
         } catch (Exception e) { return null; }
     }
 
+    private static String[] fetchHitmoWithBase(String rawQuery, int timeoutMs) {
+        String cleanQ = sanitizeSearchToken(rawQuery);
+        if (cleanQ.length() < 2) return null;
+        for (String base : HITMO_BASES) {
+            try {
+                String html = httpGet(base + "/search?q=" + enc(cleanQ), null, timeoutMs);
+                if (html != null && !html.isEmpty() && !CAPTCHA_RE.matcher(html).find()) {
+                    return new String[]{base, html};
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private static List<JSONObject> searchHitmoTracks(String rawQuery, int limit) {
+        List<JSONObject> out = new ArrayList<>();
+        try {
+            String cleaned = sanitizeSearchToken(rawQuery);
+            if (cleaned.length() < 2) return out;
+            String[] pair = fetchHitmoWithBase(cleaned, 4500);
+            if (pair == null) return out;
+            String base = pair[0];
+            Matcher m = HITMO_LI_RE.matcher(pair[1]);
+            String nq = norm(cleaned);
+            String[] qWords = nq.split(" ");
+            boolean wantsDeriv = DERIVATIVE_RE.matcher(cleaned).find();
+            Set<String> seen = new HashSet<>();
+            while (m.find() && out.size() < limit) {
+                try {
+                    String block = m.group(0);
+                    Matcher mm = HITMO_META_RE.matcher(block);
+                    if (!mm.find()) continue;
+                    JSONObject meta = new JSONObject(decodeEntities(mm.group(1)));
+                    String title = meta.optString("title", "").replaceAll("(?i)\\s*\\([^)]*\\b(?:19|20)\\d{2}\\s*\\)\\s*$", "").trim();
+                    String artist = meta.optString("artist", "Unknown").trim();
+                    if (title.isEmpty()) continue;
+                    if (!wantsDeriv && DERIVATIVE_RE.matcher(title).find()) continue;
+                    int dur = 0;
+                    Matcher dm = HITMO_DUR_RE.matcher(block);
+                    if (dm.find()) {
+                        String[] p = dm.group(1).trim().split(":");
+                        if (p.length == 2) dur = Integer.parseInt(p[0]) * 60 + Integer.parseInt(p[1]);
+                    }
+                    if (dur > 0 && dur < 45) continue;
+                    String nt = norm(title);
+                    String na = norm(artist);
+                    boolean allWords = true;
+                    for (String w : qWords) {
+                        if (w.length() >= 2 && !nt.contains(w) && !na.contains(w)) { allWords = false; break; }
+                    }
+                    if (!nt.contains(nq) && !na.contains(nq) && !allWords) continue;
+                    if (!seen.add(na + "::" + nt)) continue;
+                    String img = meta.optString("img", "");
+                    if (!img.startsWith("http")) img = img.startsWith("/") ? base + img : "";
+                    out.add(makeTrack("hm_" + meta.optString("id", String.valueOf(out.size())), "hitmo", title, artist, "", "", dur > 0 ? dur : 180, img, "", 0));
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
     private static ResolvedStream searchHitmoBest(String artist, String title, int expectedDur) {
         try {
             String q = expandAliases((artist + " " + title).trim());
-            String html = httpGet("https://rus.hitmotop.com/search?q=" + enc(q), null, 5200);
-            if (CAPTCHA_RE.matcher(html).find()) return null;
-            Matcher m = HITMO_LI_RE.matcher(html);
+            String[] pair = fetchHitmoWithBase(q, 4500);
+            if (pair == null) return null;
+            String base = pair[0];
+            Matcher m = HITMO_LI_RE.matcher(pair[1]);
             if (!m.find() && !artist.isEmpty()) {
                 String lead = artist.split(" ")[0];
-                html = httpGet("https://rus.hitmotop.com/search?q=" + enc((lead + " " + title).trim()), null, 4800);
-                if (CAPTCHA_RE.matcher(html).find()) return null;
-                m = HITMO_LI_RE.matcher(html);
+                pair = fetchHitmoWithBase((lead + " " + title).trim(), 4500);
+                if (pair == null) return null;
+                base = pair[0];
+                m = HITMO_LI_RE.matcher(pair[1]);
             } else {
                 m.reset();
             }
@@ -991,8 +1157,8 @@ public final class ApiClient {
                     JSONObject meta = new JSONObject(decodeEntities(mm.group(1)));
                     String url = meta.optString("url", "");
                     Matcher dlm = HITMO_DL_RE.matcher(block);
-                    if (dlm.find()) url = "https://rus.hitmotop.com" + dlm.group(1);
-                    else if (url.startsWith("/")) url = "https://rus.hitmotop.com" + url;
+                    if (dlm.find()) url = base + dlm.group(1);
+                    else if (url.startsWith("/")) url = base + url;
                     if (!url.startsWith("http")) continue;
                     url = url.replaceFirst("^http://", "https://");
                     String candTitle = meta.optString("title", "");
@@ -1006,7 +1172,7 @@ public final class ApiClient {
                     double sc = scoreStreamCand(candArt, candTitle, dur, artist, title, expectedDur);
                     if (sc > bestScore) {
                         bestScore = sc;
-                        best = new ResolvedStream(url, "hitmo", "https://rus.hitmotop.com/", dur > 0 ? dur : expectedDur);
+                        best = new ResolvedStream(url, "hitmo", base + "/", dur > 0 ? dur : expectedDur);
                     }
                 } catch (Exception ignored) {}
             }
@@ -1058,15 +1224,19 @@ public final class ApiClient {
         String[] parts = (artist == null ? "" : artist).split("\\s*(?:,|&|\\bfeat\\.?|\\bft\\.?)\\s*");
         String lead = parts.length > 0 ? parts[0].trim() : "";
         String second = parts.length > 1 ? parts[1].trim() : "";
+        String artistNoSpace = artist == null ? "" : artist.replaceAll("\\s*,\\s*", ",").trim();
 
         // Двухэтапный поиск без само-троттлинга LRCLIB:
-        // Этап 1 (~200–500 мс): прямой индекс /api/get БЕЗ duration (lead + second artist) + OVH.
+        // Этап 1 (~200–500 мс): прямой индекс /api/get БЕЗ duration (lead + second + noSpace "FORTUNA 812,elox1m") + OVH.
         final String ct = cleanTitle;
         JSONObject bestPlain = null;
         CompletionService<JSONObject> t1 = new ExecutorCompletionService<>(POOL);
         int n1 = 0;
         t1.submit(() -> fetchLrcLib(lead, artist, ct, duration, true)); n1++;
         if (!second.isEmpty()) { t1.submit(() -> fetchLrcLib(second, artist, ct, duration, true)); n1++; }
+        if (!artistNoSpace.isEmpty() && !artistNoSpace.equals(lead) && artistNoSpace.contains(",")) {
+            t1.submit(() -> fetchLrcLib(artistNoSpace, artist, ct, duration, true)); n1++;
+        }
         t1.submit(() -> fetchOvh(lead, ct)); n1++;
         for (int i = 0; i < n1; i++) {
             try {
@@ -1081,17 +1251,22 @@ public final class ApiClient {
             } catch (Exception ignored) {}
         }
 
-        // Этап 2 (только если /api/get не дал synced): /api/search + соавтор OVH.
+        // Этап 2 (только если /api/get не дал synced): короткий дедлайн, чтобы не вешать UI!
+        int t2Ms = bestPlain != null ? 2400 : 4000;
         CompletionService<JSONObject> t2 = new ExecutorCompletionService<>(POOL);
         int n2 = 0;
-        t2.submit(() -> fetchLrcLib(lead, artist, ct, duration, false)); n2++;
+        t2.submit(() -> fetchLrcLib(lead, artist, ct, duration, false, t2Ms)); n2++;
         if (!second.isEmpty()) {
-            t2.submit(() -> fetchLrcLib(second, artist, ct, duration, false)); n2++;
+            t2.submit(() -> fetchLrcLib(second, artist, ct, duration, false, t2Ms)); n2++;
             t2.submit(() -> fetchOvh(second, ct)); n2++;
         }
+        long deadline = System.currentTimeMillis() + t2Ms + 250;
         for (int i = 0; i < n2; i++) {
             try {
-                JSONObject r = t2.take().get();
+                long rem = Math.max(50, deadline - System.currentTimeMillis());
+                Future<JSONObject> f = t2.poll(rem, TimeUnit.MILLISECONDS);
+                if (f == null) break;
+                JSONObject r = f.get();
                 if (r == null) continue;
                 if (r.optString("syncedLyrics", "").length() > 10) {
                     String json = r.toString();
@@ -1107,6 +1282,10 @@ public final class ApiClient {
     }
 
     private static JSONObject fetchLrcLib(String queryArtist, String fullArtist, String title, int dur, boolean exactGet) {
+        return fetchLrcLib(queryArtist, fullArtist, title, dur, exactGet, exactGet ? 3800 : 4000);
+    }
+
+    private static JSONObject fetchLrcLib(String queryArtist, String fullArtist, String title, int dur, boolean exactGet, int timeoutMs) {
         try {
             if (queryArtist.isEmpty() || title.isEmpty()) return null;
             Map<String, String> h = new HashMap<>();
@@ -1116,7 +1295,7 @@ public final class ApiClient {
             String url = exactGet
                     ? "https://lrclib.net/api/get?artist_name=" + enc(queryArtist) + "&track_name=" + enc(title)
                     : "https://lrclib.net/api/search?q=" + enc((queryArtist + " " + title).trim());
-            String raw = httpGet(url, h, exactGet ? 6000 : 7500);
+            String raw = httpGet(url, h, timeoutMs);
             JSONArray list = exactGet ? new JSONArray().put(new JSONObject(raw)) : new JSONArray(raw);
             double bestScore = 1.6;
             JSONObject best = null;

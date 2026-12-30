@@ -27,6 +27,7 @@ import type {
   AlbumSummary,
   AppSettings,
   ArtistSummary,
+  AuthUser,
   HistoryEntry,
   HomeFeedData,
   LocalAudioRecord,
@@ -76,6 +77,29 @@ import { NowPlayingOverlay } from "./NowPlayingOverlay";
 import { ShortcutsModal } from "./ShortcutsModal";
 import { PlaylistsView, PLAYLIST_COLORS } from "./PlaylistsView";
 import { PlaylistDetailView } from "./PlaylistDetailView";
+import { AuthGate, clearAuthSession, loadActiveAuthUser } from "./AuthGate";
+
+const SKIPS_KEY = "featmusic_skips_v1";
+
+function loadSkippedArtists(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(SKIPS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSkippedArtists(map: Record<string, number>): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(SKIPS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
 
 type RightPanel = null | "lyrics" | "queue";
 type SearchTab = "all" | "tracks" | "artists" | "albums" | "full" | "local";
@@ -95,6 +119,12 @@ interface ToastState {
 }
 
 export function FeatMusicApp() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [skippedArtists, setSkippedArtists] = useState<Record<string, number>>({});
+  const skippedRef = useRef<Record<string, number>>({});
+  skippedRef.current = skippedArtists;
+
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
@@ -217,6 +247,9 @@ export function FeatMusicApp() {
   }, []);
 
   useEffect(() => {
+    setAuthUser(loadActiveAuthUser());
+    setAuthReady(true);
+    setSkippedArtists(loadSkippedArtists());
     setSettings(loadSettings());
     setSettingsLoaded(true);
     void refreshPersistence();
@@ -340,7 +373,13 @@ export function FeatMusicApp() {
       .filter((x) => x.length >= 3)
       .slice(0, 95);
 
-    return { seeds, exclude, basis };
+    const penalize = Object.entries(skippedRef.current)
+      .filter(([, count]) => count >= 2)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([name]) => name);
+
+    return { seeds, exclude, basis, penalize };
   }, [likes, playlists, history]);
 
   const loadHome = useCallback(
@@ -348,7 +387,8 @@ export function FeatMusicApp() {
       countryCode: AppSettings["country"],
       seedArtists: string[],
       excludeFps: string[] = [],
-      refresh = false
+      refresh = false,
+      penalizeArtists: string[] = []
     ) => {
       const cacheKey = `featmusic_home_cache_v1_${countryCode}`;
       let showedCache = false;
@@ -372,6 +412,7 @@ export function FeatMusicApp() {
         const params = new URLSearchParams({ country: countryCode });
         if (seedArtists.length > 0) params.set("seeds", seedArtists.join("|"));
         if (excludeFps.length > 0) params.set("exclude", excludeFps.join("|"));
+        if (penalizeArtists.length > 0) params.set("penalize", penalizeArtists.join("|"));
         if (refresh) params.set("refresh", "1");
         const res = await fetch(`/api/home?${params.toString()}`);
         if (res.ok) {
@@ -397,15 +438,15 @@ export function FeatMusicApp() {
   // Ждём загрузки лайков/плейлистов/истории из IndexedDB, чтобы НЕ забивать рекомендации дефолтными сидами
   const initialHomeLoadedRef = useRef<{ country: string; sig: string } | null>(null);
   useEffect(() => {
-    if (!settingsLoaded || !libraryLoaded) return;
-    const { seeds, exclude } = computeUserTaste();
+    if (!settingsLoaded || !libraryLoaded || !authUser) return;
+    const { seeds, exclude, penalize } = computeUserTaste();
     const sig = `${settings.country}::${seeds.join("|").toLowerCase()}`;
     const prev = initialHomeLoadedRef.current;
     if (prev && prev.sig === sig) return;
     const tasteChangedSameCountry = Boolean(prev && prev.country === settings.country);
     initialHomeLoadedRef.current = { country: settings.country, sig };
-    void loadHome(settings.country, seeds, exclude, tasteChangedSameCountry);
-  }, [settingsLoaded, libraryLoaded, settings.country, computeUserTaste, loadHome]);
+    void loadHome(settings.country, seeds, exclude, tasteChangedSameCountry, penalize);
+  }, [settingsLoaded, libraryLoaded, authUser, settings.country, computeUserTaste, loadHome]);
 
   const runSearch = useCallback(
     async (query: string, tab: SearchTab, commitHistory = false) => {
@@ -480,7 +521,7 @@ export function FeatMusicApp() {
         const matchingLocal = localTracks.filter((t) =>
           `${t.title} ${t.artist}`.toLowerCase().includes(qLower)
         );
-        const mergedTracks = [...matchingLocal, ...(data.tracks || [])].slice(0, 5);
+        const mergedTracks = [...matchingLocal, ...(data.tracks || [])].slice(0, 10);
         const normalized: SearchResponse = {
           tracks: mergedTracks,
           similarTracks: data.similarTracks || [],
@@ -550,7 +591,7 @@ export function FeatMusicApp() {
     );
   };
 
-  const playNextRef = useRef<() => void>(() => {});
+  const playNextRef = useRef<(fromEnd?: boolean) => void>(() => {});
   const playPrevRef = useRef<() => void>(() => {});
 
   const fetchAutoplayBatch = useCallback(
@@ -559,7 +600,8 @@ export function FeatMusicApp() {
       autoplayInFlightRef.current = true;
       setAutoplayLoading(true);
       try {
-        const tasteSeeds = computeUserTaste().seeds.slice(0, 5);
+        const { seeds: tasteSeedsRaw, penalize } = computeUserTaste();
+        const tasteSeeds = tasteSeedsRaw.slice(0, 5);
         const existingIds = new Set(existingQueue.map((t) => t.id));
         const existingFps = new Set(
           existingQueue.map((t) => trackFingerprint(t.artist, t.title))
@@ -586,6 +628,7 @@ export function FeatMusicApp() {
         if (seedTrack.artistId) params.set("artistId", seedTrack.artistId);
         if (tasteSeeds.length > 0) params.set("seeds", tasteSeeds.join("|"));
         if (excludeList.length > 0) params.set("exclude", excludeList.join("|"));
+        if (penalize.length > 0) params.set("penalize", penalize.join("|"));
 
         const res = await fetch(`/api/radio?${params.toString()}`, {
           signal: AbortSignal.timeout(10_000),
@@ -667,9 +710,9 @@ export function FeatMusicApp() {
         if (idx + 2 < list.length) enginePrewarmRef.current(list[idx + 2]);
       }
     },
-    onTrackEnded: () => playNextRef.current(),
+    onTrackEnded: () => playNextRef.current(true),
     onPrevRequest: () => playPrevRef.current(),
-    onNextRequest: () => playNextRef.current(),
+    onNextRequest: () => playNextRef.current(false),
     onError: (msg) => showToast(msg),
   });
 
@@ -724,7 +767,7 @@ export function FeatMusicApp() {
       setQueue([track]);
       void engine.playTrack(track, true);
 
-      const { seeds } = computeUserTaste();
+      const { seeds, penalize } = computeUserTaste();
       const excludeList = Array.from(
         new Set([
           track.id,
@@ -745,6 +788,7 @@ export function FeatMusicApp() {
       if (track.artistId) params.set("artistId", track.artistId);
       if (seeds.length > 0) params.set("seeds", seeds.join("|"));
       if (excludeList.length > 0) params.set("exclude", excludeList.join("|"));
+      if (penalize.length > 0) params.set("penalize", penalize.join("|"));
 
       setAutoplayLoading(true);
       void fetch(`/api/radio?${params.toString()}`, {
@@ -777,12 +821,29 @@ export function FeatMusicApp() {
     [computeUserTaste, engine]
   );
 
-  const playNext = useCallback(() => {
+  const playNext = useCallback((fromEnd = false) => {
     const list = queueRef.current;
     if (list.length === 0) return;
     const curId = currentTrackIdRef.current;
     const idx = curId ? list.findIndex((t) => t.id === curId) : -1;
     const curTrack = idx >= 0 ? list[idx] : engine.currentTrack;
+
+    // Учитываем ручной ранний скип (< 12s), чтобы улучшить рекомендации
+    if (
+      !fromEnd &&
+      curTrack &&
+      curTrack.source !== "local" &&
+      engine.currentTime >= 0.8 &&
+      engine.currentTime < 12 &&
+      engine.duration > 30
+    ) {
+      const lead = (curTrack.artist.split(",")[0] || curTrack.artist).trim().toLowerCase();
+      if (lead.length >= 2) {
+        const nextMap = { ...skippedRef.current, [lead]: (skippedRef.current[lead] || 0) + 1 };
+        setSkippedArtists(nextMap);
+        saveSkippedArtists(nextMap);
+      }
+    }
 
     if (repeatRef.current === "one" && idx >= 0) {
       void engine.playTrack(list[idx], false);
@@ -994,9 +1055,25 @@ export function FeatMusicApp() {
     [showToast]
   );
 
+  const handleLogout = useCallback(() => {
+    engine.pause();
+    clearAuthSession();
+    setAuthUser(null);
+    showToast("Ты вышел из аккаунта");
+  }, [engine, showToast]);
+
   const handleToggleLike = useCallback(
     async (track: Track) => {
       const nowLiked = await toggleLikeInDb(track);
+      if (nowLiked) {
+        const lead = (track.artist.split(",")[0] || track.artist).trim().toLowerCase();
+        if (lead && skippedRef.current[lead]) {
+          const nextMap = { ...skippedRef.current };
+          delete nextMap[lead];
+          setSkippedArtists(nextMap);
+          saveSkippedArtists(nextMap);
+        }
+      }
       setLikes(await listLikes());
       showToast(nowLiked ? "Добавлено в любимые" : "Убрано из любимых");
     },
@@ -1442,6 +1519,23 @@ export function FeatMusicApp() {
       ? Math.min(100, (engine.currentTime / spotlightDur) * 100)
       : 0;
 
+  if (!authReady) {
+    return <div className="min-h-screen w-full bg-bg" />;
+  }
+
+  if (!authUser) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AuthGate
+          onAuthenticated={(user) => {
+            setAuthUser(user);
+            showToast(`Добро пожаловать, ${user.name}!`);
+          }}
+        />
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
     <div className="relative min-h-screen bg-bg text-ink overflow-x-clip">
@@ -1468,6 +1562,9 @@ export function FeatMusicApp() {
         onNavigate={navigate}
         onCreatePlaylist={() => void handleCreatePlaylist()}
         onExpandNowPlaying={() => engine.currentTrack && setNowPlayingOpen(true)}
+        authUser={authUser}
+        onLogout={handleLogout}
+        onSwitchAccount={handleLogout}
       />
 
       <div className="relative z-10 md:pl-[240px] pb-[96px] min-h-screen flex flex-col">
@@ -1764,7 +1861,7 @@ export function FeatMusicApp() {
                       {spotlightIsCurrent && (
                         <button
                           type="button"
-                          onClick={playNext}
+                          onClick={() => playNext(false)}
                           className="flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-ink/10"
                           title="Скипнуть"
                           aria-label="Скипнуть"
@@ -1919,8 +2016,8 @@ export function FeatMusicApp() {
                       type="button"
                       disabled={homeLoading}
                       onClick={() => {
-                        const { seeds, exclude } = computeUserTaste();
-                        void loadHome(settings.country, seeds, exclude, true);
+                        const { seeds, exclude, penalize } = computeUserTaste();
+                        void loadHome(settings.country, seeds, exclude, true, penalize);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-sm bg-surface px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted hairline-box hover:text-ink disabled:opacity-50"
                       title="Пересобрать рекомендации"
@@ -2370,14 +2467,14 @@ export function FeatMusicApp() {
 
                       <div className="space-y-2.5 min-w-0">
                         <div className="flex items-baseline justify-between gap-2">
-                          <h2 className="text-[18px] font-semibold text-ink">Топ 5 по запросу</h2>
+                          <h2 className="text-[18px] font-semibold text-ink">Топ 10 по запросу</h2>
                           <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">
                             Лучшие совпадения
                           </span>
                         </div>
                         <SpotifyTrackTable
                           compact
-                          tracks={searchData.tracks.slice(0, 5)}
+                          tracks={searchData.tracks.slice(0, 10)}
                           {...sharedTableProps}
                           onPlayTrack={(t) => {
                             setRecentSearches(pushRecentSearch(searchQuery));
@@ -2738,7 +2835,7 @@ export function FeatMusicApp() {
             infiniteMode={repeat === "off"}
             autoplayLoading={autoplayLoading}
             onPlayTrack={(t) => playFromList(t, queue)}
-            onSkipCurrent={playNext}
+            onSkipCurrent={() => playNext(false)}
             onRemoveTrack={handleRemoveFromQueue}
             onMoveTrack={handleMoveInQueue}
             onClearQueue={handleClearQueue}
@@ -2780,7 +2877,7 @@ export function FeatMusicApp() {
         onClose={() => setNowPlayingOpen(false)}
         onTogglePlay={() => void engine.togglePlay()}
         onPrev={playPrev}
-        onNext={playNext}
+        onNext={() => playNext(false)}
         onSeek={engine.seek}
         onToggleShuffle={() => setShuffle((s) => !s)}
         onCycleRepeat={() =>
@@ -2839,7 +2936,7 @@ export function FeatMusicApp() {
         isRealSpectrum={engine.isRealSpectrum}
         onTogglePlay={() => void engine.togglePlay()}
         onPrev={playPrev}
-        onNext={playNext}
+        onNext={() => playNext(false)}
         onSeek={engine.seek}
         onVolumeChange={engine.setVolume}
         onToggleMute={engine.toggleMute}

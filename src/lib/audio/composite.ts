@@ -4,6 +4,7 @@ import { JamendoProvider } from "./providers/jamendo";
 import { ArchiveOrgProvider } from "./providers/archive";
 import { DeezerProvider } from "./providers/deezer";
 import { searchMuzofondTracks } from "./providers/muzofond";
+import { searchHitmoTracks } from "./providers/hitmo";
 import { yandexChartProvider } from "./providers/yandex";
 import { fetchLastFmSimilar, fetchMusicBrainzTagsAndSeeds } from "./enrichment";
 import type { AudioProvider, SearchOptions } from "./types";
@@ -158,7 +159,7 @@ function scoreTrackForQuery(
 
   // 1. Точность совпадения названия и артиста
   const hasRealRank = (track.rawRank || 0) >= 120_000;
-  const isMz = track.id.startsWith("mz_");
+  const isMz = track.id.startsWith("mz_") || track.id.startsWith("hm_");
   const matchesAliasArtist = isAliasQuery && normArtist.includes(normPrimary);
   if (matchesAliasArtist) {
     score += 1.45;
@@ -274,12 +275,13 @@ export class CompositeAudioProvider implements AudioProvider {
       if (primary !== query.trim()) {
         jobs.push(this.itunes.searchTracks(query.trim(), { limit: 6, country }));
       }
-      // Для RU/KZ/UA подключаем быстрый muzofond (150 мс) + Yandex Music (морфология/опечатки «люблю обнимать» -> «Любить Обнимать»)
+      // Для RU/KZ/UA подключаем быстрый muzofond + eu.hitmotop + Yandex Music (морфология/опечатки + вирусные хиты)
       if (country === "RU" || country === "KZ" || country === "UA") {
-        jobs.push(searchMuzofondTracks(primary, 6));
-        jobs.push(yandexChartProvider.searchTracks(primary, 8));
+        jobs.push(searchMuzofondTracks(primary, 8));
+        jobs.push(searchHitmoTracks(primary, 6));
+        jobs.push(yandexChartProvider.searchTracks(primary, 14));
         if (primary !== query.trim()) {
-          jobs.push(yandexChartProvider.searchTracks(query.trim(), 6));
+          jobs.push(yandexChartProvider.searchTracks(query.trim(), 8));
         }
       }
     } else {
@@ -460,8 +462,9 @@ export class CompositeAudioProvider implements AudioProvider {
       topResult = { kind: "artist", item: artists[0] };
     }
 
-    // Берём ТОЛЬКО 5 лучших совпадений по запросу, а остальную ленту наполняем популярными похожими треками по #1!
-    const topTracksRaw = tracks.slice(0, 5);
+    // Берём до 10 лучших совпадений по запросу (чтобы все популярные версии вроде «её ноги» были видны!),
+    // а остальную ленту наполняем популярными похожими треками по #1!
+    const topTracksRaw = tracks.slice(0, 10);
     // Для треков без обложки (напр. mz_ с muzofond: Kizaru — Say No Mo, Урал Гайсин — say no mo)
     // подтягиваем фото артиста и artistId из закешированного Deezer searchArtists
     const topTracks = await Promise.all(
@@ -543,7 +546,7 @@ export class CompositeAudioProvider implements AudioProvider {
   async getHomeFeed(
     countryCode: CountryCode,
     seedArtists: string[] = [],
-    options?: { exclude?: string[]; refresh?: boolean }
+    options?: { exclude?: string[]; penalizedArtists?: string[]; refresh?: boolean }
   ): Promise<HomeFeedData> {
     const country = getCountryOption(countryCode);
     const cleanedSeeds = Array.from(
@@ -553,7 +556,15 @@ export class CompositeAudioProvider implements AudioProvider {
     const activeSeeds = isPersonalized ? cleanedSeeds.slice(0, 5) : country.seedArtists.slice(0, 4);
     const seedNorms = activeSeeds.map((s) => normalizeText(s)).filter(Boolean);
     const excludeSet = new Set((options?.exclude || []).map((x) => normalizeText(x)));
-    const cacheKey = `${country.code}::${activeSeeds.join("|").toLowerCase()}::${options?.exclude?.slice(0, 8).join(",") || ""}`;
+    const penalizedSet = new Set(
+      (options?.penalizedArtists || []).map((x) => normalizeText(x)).filter(Boolean)
+    );
+    const ruSeedsCount = activeSeeds.filter(isRuSceneArtist).length;
+    const useYandexExpand =
+      country.code === "RU" ||
+      country.code === "KZ" ||
+      ruSeedsCount * 2 >= Math.max(1, activeSeeds.length);
+    const cacheKey = `${country.code}::${activeSeeds.join("|").toLowerCase()}::${options?.exclude?.slice(0, 8).join(",") || ""}::${options?.penalizedArtists?.slice(0, 6).join(",") || ""}`;
     if (!options?.refresh) {
       const cached = HOME_CACHE.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
@@ -584,26 +595,37 @@ export class CompositeAudioProvider implements AudioProvider {
             return this.deezer.getChart(20);
           });
 
-    // Умные рекомендации: ищем реальных артистов на Deezer и берём их РАДИО (похожие артисты + хиты!),
-    // отсеиваем каверы/slowed/ремиксы и уже прослушанные треки, чередуем артистов (макс 2 на исполнителя).
+    // Умные рекомендации: Deezer Artist Radio + Yandex Music RU-коллабы (2-hop граф соавторов!),
+    // отсеиваем каверы/slowed/ремиксы, скипнутых артистов и чередуем исполнителей (макс 2 на артиста).
     const recJobs = activeSeeds.map(async (seedName) => {
-      try {
-        const found = await this.deezer.searchArtists(seedName, 1);
-        if (found[0]?.id) {
-          const radio = await this.deezer.getArtistRadio(found[0].id, 14, { maxRelated: 3 });
-          if (radio.length >= 4) return radio;
-        }
-      } catch {
-        // fallback below
-      }
-      const [dz, it] = await Promise.allSettled([
-        this.deezer.searchTracks(seedName, { limit: 8 }),
-        this.itunes.searchTracks(seedName, { limit: 4, country: country.code }),
+      const batch: Track[] = [];
+      const [dzRes, ymRes] = await Promise.allSettled([
+        (async () => {
+          try {
+            const found = await this.deezer.searchArtists(seedName, 1);
+            if (found[0]?.id) {
+              const radio = await this.deezer.getArtistRadio(found[0].id, 14, { maxRelated: 3 });
+              if (radio.length >= 4) return radio;
+            }
+          } catch {
+            // fallback below
+          }
+          const [dz, it] = await Promise.allSettled([
+            this.deezer.searchTracks(seedName, { limit: 8 }),
+            this.itunes.searchTracks(seedName, { limit: 4, country: country.code }),
+          ]);
+          return [
+            ...(dz.status === "fulfilled" ? dz.value : []),
+            ...(it.status === "fulfilled" ? it.value : []),
+          ];
+        })(),
+        useYandexExpand
+          ? yandexChartProvider.searchTracks(seedName, 10)
+          : Promise.resolve([] as Track[]),
       ]);
-      return this.deduplicate([
-        ...(dz.status === "fulfilled" ? dz.value : []),
-        ...(it.status === "fulfilled" ? it.value : []),
-      ]).sort((a, b) => (b.rawRank || 0) - (a.rawRank || 0));
+      if (dzRes.status === "fulfilled") batch.push(...dzRes.value);
+      if (ymRes.status === "fulfilled") batch.push(...ymRes.value);
+      return this.deduplicate(batch).sort((a, b) => (b.rawRank || 0) - (a.rawRank || 0));
     });
 
     // Ограничиваем необязательный блок Open Audio по времени (2s), чтобы он НИКОГДА не тормозил старт главной
@@ -628,8 +650,33 @@ export class CompositeAudioProvider implements AudioProvider {
 
     const chartFps = new Set(chart.map((t) => trackFingerprint(t.artist, t.title)));
     const recRaw: Track[] = [];
+    const coArtistFreq = new Map<string, number>();
+    const discoveredCollabs = new Set<string>();
     for (const r of recSettled) {
-      if (r.status === "fulfilled") recRaw.push(...r.value);
+      if (r.status !== "fulfilled") continue;
+      recRaw.push(...r.value);
+      const seenInSeed = new Set<string>();
+      for (const t of r.value) {
+        const parts = splitArtistNames(t.artist);
+        const leadKey = normalizeText(parts[0] || t.artist);
+        if (leadKey && !seenInSeed.has(leadKey)) {
+          seenInSeed.add(leadKey);
+          coArtistFreq.set(leadKey, (coArtistFreq.get(leadKey) || 0) + 1);
+        }
+        // 2-hop: если в треке сида есть соавтор (напр. FORTUNA 812, elox1m) — бустим elox1m!
+        const hasSeed = parts.some((p) => {
+          const pn = normalizeText(p);
+          return seedNorms.some((s) => s.length >= 2 && (pn === s || pn.includes(s)));
+        });
+        if (hasSeed && parts.length >= 2) {
+          for (const co of parts.slice(1, 3)) {
+            const cn = normalizeText(co);
+            if (cn.length >= 2 && !seedNorms.includes(cn) && !penalizedSet.has(cn)) {
+              discoveredCollabs.add(cn);
+            }
+          }
+        }
+      }
     }
 
     const cleanRec = this.deduplicate(recRaw)
@@ -645,16 +692,35 @@ export class CompositeAudioProvider implements AudioProvider {
       })
       .map((t) => {
         const normArt = normalizeText(t.artist);
+        const parts = splitArtistNames(t.artist);
+        const leadKey = normalizeText(parts[0] || t.artist);
         const matchesSeed = seedNorms.some((s) => s.length >= 2 && normArt.includes(s));
-        const rankScore = (t.rawRank || 0) * (matchesSeed ? 1.38 : 1.0);
-        return { t, rankScore };
+        const matchesCollab = parts.some((p) => discoveredCollabs.has(normalizeText(p)));
+        const consensus = 1 + Math.min(2, (coArtistFreq.get(leadKey) || 1) - 1) * 0.34;
+        const isPenalized =
+          penalizedSet.size > 0 &&
+          parts.some((p) => penalizedSet.has(normalizeText(p)));
+        const baseRank = Math.max(45_000, t.rawRank || 0);
+        const tasteMult = matchesSeed ? 1.38 : matchesCollab ? 1.24 : 1.0;
+        const penaltyMult = isPenalized ? 0.18 : 1.0;
+        return { t, rankScore: baseRank * consensus * tasteMult * penaltyMult };
       })
       .sort((a, b) => b.rankScore - a.rankScore)
       .map((x) => x.t);
 
+    // Сначала полностью убираем скипнутых артистов (<12с), чтобы их высокий Deezer rank не пробивался в ленту
+    const notPenalizedRec =
+      penalizedSet.size > 0
+        ? cleanRec.filter((t) => {
+            const parts = splitArtistNames(t.artist);
+            return !parts.some((p) => penalizedSet.has(normalizeText(p)));
+          })
+        : cleanRec;
+    const filteredPenalized = notPenalizedRec.length >= 8 ? notPenalizedRec : cleanRec;
+
     // Отсеиваем откровенно непопулярные перезаливы, если хватает подтверждённых релизов
-    const highQualityRec = cleanRec.filter((t) => (t.rawRank || 0) >= 80_000);
-    const qualityRec = highQualityRec.length >= 12 ? highQualityRec : cleanRec;
+    const highQualityRec = filteredPenalized.filter((t) => (t.rawRank || 0) >= 80_000);
+    const qualityRec = highQualityRec.length >= 12 ? highQualityRec : filteredPenalized;
 
     // Исключаем уже прослушанные/лайкнутые треки, если остаётся достаточно свежих находок
     const freshRec =
@@ -736,12 +802,16 @@ export class CompositeAudioProvider implements AudioProvider {
     title: string;
     seedArtists?: string[];
     exclude?: string[];
+    penalizedArtists?: string[];
     limit?: number;
     prioritizeUserTaste?: boolean;
     playlistOnly?: boolean;
   }): Promise<Track[]> {
     const limit = Math.min(Math.max(params.limit ?? 14, 4), 24);
     const excludeSet = new Set((params.exclude || []).map((x) => normalizeText(x)));
+    const penalizedSet = new Set(
+      (params.penalizedArtists || []).map((x) => normalizeText(x)).filter(Boolean)
+    );
     if (params.artist && params.title) {
       excludeSet.add(normalizeText(trackFingerprint(params.artist, params.title)));
     }
@@ -798,24 +868,45 @@ export class CompositeAudioProvider implements AudioProvider {
       radioIds.push(params.artistId);
     }
 
-    // Считаем сколько РАЗНЫХ сидов привели к одному и тому же артисту (коллаборативный граф как в Spotify!)
+    // Считаем сколько РАЗНЫХ сидов привели к одному и тому же артисту + 2-hop коллабы из Yandex Music RU!
     const poolRaw: Track[] = [];
     const artistCoOccurrence = new Map<string, number>();
+    const discoveredCollabs = new Set<string>();
     const targetIds = radioIds.slice(0, 5);
-    const radios = await Promise.allSettled(
-      targetIds.map((id, idx) =>
-        this.deezer.getArtistRadio(id, idx < 2 ? 20 : 14, { maxRelated: idx < 2 ? 5 : 4 })
-      )
-    );
-    for (const r of radios) {
+    const [radios, ymExp] = await Promise.all([
+      Promise.allSettled(
+        targetIds.map((id, idx) =>
+          this.deezer.getArtistRadio(id, idx < 2 ? 20 : 14, { maxRelated: idx < 2 ? 5 : 4 })
+        )
+      ),
+      isMostlyRuScene
+        ? Promise.allSettled(
+            orderedNames.slice(0, 4).map((name) => yandexChartProvider.searchTracks(name, 10))
+          )
+        : Promise.resolve([] as PromiseSettledResult<Track[]>[]),
+    ]);
+    for (const r of [...radios, ...ymExp]) {
       if (r.status !== "fulfilled") continue;
       poolRaw.push(...r.value);
       const seenInSeed = new Set<string>();
       for (const t of r.value) {
-        const key = normalizeText(splitArtistNames(t.artist)[0] || t.artist);
+        const parts = splitArtistNames(t.artist);
+        const key = normalizeText(parts[0] || t.artist);
         if (key && !seenInSeed.has(key)) {
           seenInSeed.add(key);
           artistCoOccurrence.set(key, (artistCoOccurrence.get(key) || 0) + 1);
+        }
+        const hasSeed = parts.some((p) => {
+          const pn = normalizeText(p);
+          return allTasteNorms.some((s) => s.length >= 2 && (pn === s || pn.includes(s)));
+        });
+        if (hasSeed && parts.length >= 2) {
+          for (const co of parts.slice(1, 3)) {
+            const cn = normalizeText(co);
+            if (cn.length >= 2 && !allTasteNorms.includes(cn) && !penalizedSet.has(cn)) {
+              discoveredCollabs.add(cn);
+            }
+          }
         }
       }
     }
@@ -844,7 +935,13 @@ export class CompositeAudioProvider implements AudioProvider {
       : clean;
 
     const candidatePool = sceneFiltered.length >= 6 ? sceneFiltered : clean;
-    const sortedClean = candidatePool.sort((a, b) => (b.rawRank || 0) - (a.rawRank || 0));
+    const withoutPenalizedAuto =
+      penalizedSet.size > 0
+        ? candidatePool.filter((t) => !splitArtistNames(t.artist).some((p) => penalizedSet.has(normalizeText(p))))
+        : candidatePool;
+    const sortedClean = (withoutPenalizedAuto.length >= 6 ? withoutPenalizedAuto : candidatePool).sort(
+      (a, b) => (b.rawRank || 0) - (a.rawRank || 0)
+    );
 
     const topHits = sortedClean.filter((t) => (t.rawRank || 0) >= 110_000);
     const midHits = sortedClean.filter((t) => (t.rawRank || 0) >= 55_000);
@@ -853,27 +950,38 @@ export class CompositeAudioProvider implements AudioProvider {
     const weighted = basePool
       .map((t) => {
         const normArt = normalizeText(t.artist);
-        const leadKey = normalizeText(splitArtistNames(t.artist)[0] || t.artist);
+        const parts = splitArtistNames(t.artist);
+        const leadKey = normalizeText(parts[0] || t.artist);
         const co = artistCoOccurrence.get(leadKey) || 1;
         const consensusBoost = 1 + Math.min(2, co - 1) * 0.45;
         const matchesUserTaste = allTasteNorms.some((s) => s.length >= 2 && normArt.includes(s));
+        const matchesCollab = parts.some((p) => discoveredCollabs.has(normalizeText(p)));
         const isCurrentLead = lead.length >= 2 && normArt.includes(normalizeText(lead));
+        const isPenalized =
+          penalizedSet.size > 0 && parts.some((p) => penalizedSet.has(normalizeText(p)));
         const rankScore = Math.max(40_000, t.rawRank || 0);
         const jitter = params.playlistOnly ? 0.9 + Math.random() * 0.2 : 0.84 + Math.random() * 0.32;
         const tasteBoost = params.playlistOnly
           ? matchesUserTaste
             ? 1.4
+            : matchesCollab
+            ? 1.24
             : 1.0
           : params.prioritizeUserTaste
           ? matchesUserTaste
             ? 1.38
+            : matchesCollab
+            ? 1.26
             : 1.0
           : isCurrentLead
           ? 1.15
           : matchesUserTaste
           ? 1.25
+          : matchesCollab
+          ? 1.22
           : 1.0;
-        return { t, score: rankScore * consensusBoost * tasteBoost * jitter };
+        const penaltyMult = isPenalized ? 0.16 : 1.0;
+        return { t, score: rankScore * consensusBoost * tasteBoost * penaltyMult * jitter };
       })
       .sort((a, b) => b.score - a.score)
       .map((x) => x.t);
@@ -956,11 +1064,37 @@ export class CompositeAudioProvider implements AudioProvider {
 
   private deduplicate(tracks: Track[]): Track[] {
     const map = new Map<string, Track>();
+    const titleBuckets = new Map<string, Array<{ fp: string; artists: Set<string>; duration: number }>>();
     for (const track of tracks) {
-      const fp = trackFingerprint(track.artist, track.title);
+      let fp = trackFingerprint(track.artist, track.title);
+      const tNorm = normalizeText(track.title.replace(/\([^)]*\)/g, ""));
+      const tArtists = new Set(splitArtistNames(track.artist).map((a) => normalizeText(a)).filter((a) => a.length >= 2));
+
+      // Схлопываем фит-дубли вроде «Юпи — Ангел» и «mermiledim, Юпи — Ангел»
+      if (!map.has(fp) && tNorm.length >= 2 && tArtists.size > 0) {
+        const bucket = titleBuckets.get(tNorm);
+        if (bucket) {
+          const hit = bucket.find((b) => {
+            const durOk =
+              !track.duration || !b.duration || Math.abs(track.duration - b.duration) <= 8;
+            if (!durOk) return false;
+            for (const a of tArtists) {
+              if (b.artists.has(a)) return true;
+            }
+            return false;
+          });
+          if (hit) fp = hit.fp;
+        }
+      }
+
       const existing = map.get(fp);
       if (!existing) {
         map.set(fp, track);
+        if (tNorm.length >= 2 && tArtists.size > 0) {
+          const b = titleBuckets.get(tNorm) || [];
+          b.push({ fp, artists: tArtists, duration: track.duration || 0 });
+          titleBuckets.set(tNorm, b);
+        }
         continue;
       }
 
@@ -983,8 +1117,11 @@ export class CompositeAudioProvider implements AudioProvider {
         });
       } else if (
         (track.rawRank || 0) > (existing.rawRank || 0) ||
-        ((existing.id.startsWith("mz_") || existing.id.startsWith("yandex_")) &&
+        ((existing.id.startsWith("mz_") ||
+          existing.id.startsWith("hm_") ||
+          existing.id.startsWith("yandex_")) &&
           !track.id.startsWith("mz_") &&
+          !track.id.startsWith("hm_") &&
           !track.id.startsWith("yandex_"))
       ) {
         map.set(fp, {

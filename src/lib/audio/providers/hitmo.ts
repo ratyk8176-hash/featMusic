@@ -1,4 +1,6 @@
 import { expandSearchQueries } from "../../search-normalize";
+import { inferAudioFeatures } from "../features";
+import type { Track } from "../../types";
 import { normalizeText } from "../../utils";
 
 export interface HitmoCandidate {
@@ -58,19 +60,28 @@ function parseMmSs(raw?: string): number {
   return 0;
 }
 
-function toAbsHitmoUrl(raw?: string): string | undefined {
+const HITMO_BASES = ["https://eu.hitmotop.com", "https://rus.hitmotop.com"];
+
+function toAbsHitmoUrl(raw?: string, base = "https://eu.hitmotop.com"): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
-  if (trimmed.startsWith("https://rus.hitmotop.com/") || trimmed.startsWith("http://rus.hitmotop.com/")) {
+  if (/^https?:\/\/(?:eu|rus)\.hitmotop\.com\//i.test(trimmed)) {
     return trimmed.replace(/^http:\/\//, "https://");
   }
   if (trimmed.startsWith("/")) {
-    return `https://rus.hitmotop.com${trimmed}`;
+    return `${base}${trimmed}`;
   }
   return undefined;
 }
 
-function parseHitmoHtml(html: string): HitmoCandidate[] {
+function sanitizeSearchToken(q: string): string {
+  return q
+    .replace(/[^\p{L}\p{N}\s'&.-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseHitmoHtml(html: string, base = "https://eu.hitmotop.com"): HitmoCandidate[] {
   const results: HitmoCandidate[] = [];
   const blockRe = /<li[^>]*class="[^"]*tracks__item[^"]*"[\s\S]*?<\/li>/gi;
   let m: RegExpExecArray | null;
@@ -88,12 +99,12 @@ function parseHitmoHtml(html: string): HitmoCandidate[] {
         url?: string;
         img?: string;
       };
-      const streamUrl = toAbsHitmoUrl(meta.url);
+      const streamUrl = toAbsHitmoUrl(meta.url, base);
       if (!streamUrl || !meta.title) continue;
 
       const durMatch = block.match(/class="track__fulltime">([^<]+)</);
       const dlMatch = block.match(/href="(\/get\/music\/[^"]+\.mp3)"/i);
-      const downloadUrl = toAbsHitmoUrl(dlMatch?.[1]);
+      const downloadUrl = toAbsHitmoUrl(dlMatch?.[1], base);
 
       results.push({
         id: meta.id || String(results.length),
@@ -115,23 +126,28 @@ function parseHitmoHtml(html: string): HitmoCandidate[] {
 async function fetchHitmoCandidates(
   query: string
 ): Promise<{ ok: boolean; candidates: HitmoCandidate[] }> {
-  try {
-    const res = await fetch(
-      `https://rus.hitmotop.com/search?q=${encodeURIComponent(query)}`,
-      {
-        headers: { "User-Agent": UA, Accept: "text/html" },
-        signal: AbortSignal.timeout(5500),
+  const cleanQ = sanitizeSearchToken(query);
+  if (cleanQ.length < 2) return { ok: false, candidates: [] };
+  for (const base of HITMO_BASES) {
+    try {
+      const res = await fetch(
+        `${base}/search?q=${encodeURIComponent(cleanQ)}`,
+        {
+          headers: { "User-Agent": UA, Accept: "text/html" },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (/cf-challenge|g-recaptcha|h-captcha|<title>[^<]*captcha/i.test(html)) {
+        continue;
       }
-    );
-    if (!res.ok) return { ok: false, candidates: [] };
-    const html = await res.text();
-    if (/cf-challenge|g-recaptcha|h-captcha|<title>[^<]*captcha/i.test(html)) {
-      return { ok: false, candidates: [] };
+      return { ok: true, candidates: parseHitmoHtml(html, base) };
+    } catch {
+      // try next mirror (eu <-> rus)
     }
-    return { ok: true, candidates: parseHitmoHtml(html) };
-  } catch {
-    return { ok: false, candidates: [] };
   }
+  return { ok: false, candidates: [] };
 }
 
 function scoreCandidate(
@@ -284,4 +300,62 @@ export async function resolveHitmoFullTrack(
   }
 
   return resolved;
+}
+
+/**
+ * Быстрый поиск полных MP3 на eu.hitmotop.com / rus.hitmotop.com для каталога RU/CIS
+ * (закрывает вирусные и андеграундные треки, которых нет в Deezer/iTunes).
+ */
+export async function searchHitmoTracks(query: string, limit = 6): Promise<Track[]> {
+  const cleaned = query.trim();
+  if (cleaned.length < 2) return [];
+  const res = await fetchHitmoCandidates(cleaned);
+  if (!res.ok || res.candidates.length === 0) return [];
+
+  const normQ = normalizeText(cleaned);
+  const qWords = normQ.split(" ").filter((w) => w.length >= 2);
+  const queryAsksDerivative = DERIVATIVE_REGEX.test(cleaned);
+  const out: Track[] = [];
+  const seen = new Set<string>();
+
+  for (const c of res.candidates) {
+    if (c.duration > 0 && c.duration < 45) continue;
+    const cleanTitle = c.title.replace(/\s*\([^)]*\b(?:19|20)\d{2}\s*\)\s*$/i, "").trim();
+    if (!cleanTitle) continue;
+    if (!queryAsksDerivative && DERIVATIVE_REGEX.test(cleanTitle)) continue;
+    const artist = c.artist || "Unknown Artist";
+    const normT = normalizeText(cleanTitle);
+    const normA = normalizeText(artist);
+    const allHit =
+      qWords.length > 0 &&
+      qWords.every((w) => normT.includes(w) || normA.includes(w));
+    if (!normT.includes(normQ) && !normA.includes(normQ) && !allHit) continue;
+
+    const key = `${normA}::${normT}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const id = `hm_${c.id}`;
+    const features = inferAudioFeatures({ id, title: cleanTitle, tags: [] });
+    out.push({
+      id,
+      source: "itunes", // Маршрутизируется через /api/stream (HTTP 206 + Web Audio EQ)
+      sourceId: id,
+      title: cleanTitle,
+      artist,
+      duration: c.duration || 180,
+      coverUrl: c.coverUrl && /^https?:\/\//i.test(c.coverUrl) ? c.coverUrl : undefined,
+      tags: [],
+      bpm: features.bpm,
+      energy: features.energy,
+      valence: features.valence,
+      instrumentalness: features.instrumentalness,
+      isFullStream: true,
+      popularity: 0.42,
+      rawRank: 0,
+    });
+    if (out.length >= limit) break;
+  }
+
+  return out;
 }

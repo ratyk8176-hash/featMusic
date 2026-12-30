@@ -129,7 +129,7 @@ export class YandexChartProvider {
    * Поиск через Yandex Music — понимает русскую морфологию и опечатки
    * (например «люблю обнимать» -> «Любить Обнимать» от Scally Milano, урал гайсин).
    */
-  async searchTracks(query: string, limit = 8): Promise<Track[]> {
+  async searchTracks(query: string, limit = 14): Promise<Track[]> {
     const cleaned = query.trim();
     if (cleaned.length < 2) return [];
     const cacheKey = `${cleaned.toLowerCase()}:${limit}`;
