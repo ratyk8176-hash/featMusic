@@ -17,7 +17,10 @@
     --muted: #938F86;
     --dim: #6C6962;
     --accent: #FF5A1F;
-    --accent-soft: rgba(255, 90, 31, 0.14);
+    --tint-rgb: 255, 90, 31;
+    --accent-soft: rgba(var(--tint-rgb), 0.14);
+    --cover-bg-a: rgba(var(--tint-rgb), 0.13);
+    --cover-bg-b: rgba(var(--tint-rgb), 0.06);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
     --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Roboto", "Segoe UI", sans-serif;
@@ -41,6 +44,11 @@
   .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hide { display: none !important; }
 
+  body.eco-ram .brand-dot.playing,
+  body.eco-ram .vinyl-disc.spinning,
+  body.eco-ram .eq-bars i { animation: none !important; }
+  body.eco-ram .hero { background-image: none !important; }
+
   #app { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); }
   header.topbar {
     height: calc(52px + var(--safe-t)); padding: var(--safe-t) 14px 0 16px;
@@ -50,7 +58,7 @@
   .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .brand-dot {
     width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
-    box-shadow: 0 0 0 3px rgba(255, 90, 31, 0.16); flex-shrink: 0;
+    box-shadow: 0 0 0 3px rgba(var(--tint-rgb), 0.18); flex-shrink: 0;
   }
   .brand-dot.playing { animation: recPulse 1.6s ease-in-out infinite; }
   @keyframes recPulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.84); opacity: 0.7; } }
@@ -61,7 +69,7 @@
     font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; color: var(--ink);
     display: inline-flex; align-items: center; gap: 4px;
   }
-  .pill-btn.accent { border-color: rgba(255,90,31,0.45); background: var(--accent-soft); color: var(--accent); }
+  .pill-btn.accent { border-color: rgba(var(--tint-rgb), 0.45); background: var(--accent-soft); color: var(--accent); }
   .icon-btn {
     width: 32px; height: 32px; border-radius: 6px;
     display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex-shrink: 0;
@@ -81,6 +89,7 @@
   .hero {
     position: relative; overflow: hidden; border-radius: 8px;
     border: 1px solid var(--line); background: var(--bg2); padding: 15px; margin-bottom: 16px;
+    background-image: radial-gradient(75% 85% at 92% 10%, var(--cover-bg-a) 0%, transparent 72%);
   }
   .hero-rings {
     position: absolute; right: -42px; top: -36px; width: 168px; height: 168px;
@@ -88,7 +97,7 @@
   }
   .hero-rings::before, .hero-rings::after { content: ""; position: absolute; border-radius: 50%; border: 1px solid rgba(242,239,233,0.045); }
   .hero-rings::before { inset: 22px; }
-  .hero-rings::after { inset: 46px; border-color: rgba(255,90,31,0.16); }
+  .hero-rings::after { inset: 46px; border-color: rgba(var(--tint-rgb), 0.22); }
   .hero-top { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
   .hero-cover {
     width: 60px; height: 60px; border-radius: 6px; object-fit: cover;
@@ -175,7 +184,7 @@
   .did-you-mean {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 9px 11px; margin-bottom: 10px; border-radius: 6px;
-    border: 1px solid rgba(255,90,31,0.32); background: var(--accent-soft);
+    border: 1px solid rgba(var(--tint-rgb), 0.35); background: var(--accent-soft);
     font-size: 12px; text-align: left; width: 100%;
   }
   .chip-row { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 10px; }
@@ -252,7 +261,7 @@
     font-family: var(--mono); font-size: 8.5px; padding: 1px 4px; border-radius: 3px;
     border: 1px solid var(--line2); color: var(--muted); letter-spacing: 0.04em; flex-shrink: 0;
   }
-  .src-badge.full { border-color: rgba(255,90,31,0.45); color: var(--accent); }
+  .src-badge.full { border-color: rgba(var(--tint-rgb), 0.45); color: var(--accent); }
   .mini-play {
     width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #121210;
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -344,7 +353,7 @@
     color: rgba(242,239,233,0.4); transition: color 0.16s, background 0.16s, transform 0.18s;
   }
   .lyr-line.past { color: rgba(242,239,233,0.34); }
-  .lyr-line.active { color: var(--ink); background: linear-gradient(90deg, rgba(255,90,31,0.18) 0%, rgba(255,90,31,0.03) 80%, transparent 100%); transform: translateX(2px); }
+  .lyr-line.active { color: var(--ink); background: linear-gradient(90deg, rgba(var(--tint-rgb), 0.2) 0%, rgba(var(--tint-rgb), 0.03) 80%, transparent 100%); transform: translateX(2px); }
   .lyr-line.active::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--accent); }
   .lyr-ts { font-family: var(--mono); font-size: 9.5px; color: var(--dim); flex-shrink: 0; width: 34px; }
   .lyr-line.active .lyr-ts { color: var(--accent); font-weight: 700; }
@@ -505,7 +514,8 @@
     <div class="pl-ov-top" id="ov-drag-head">
       <button class="icon-btn" id="ov-close-btn" aria-label="Свернуть"></button>
       <span class="mono" style="font-size:9.5px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase" id="ov-source-label">EXO · MP3</span>
-      <div style="display:flex;gap:2px">
+      <div style="display:flex;gap:2px;align-items:center">
+        <button class="pill-btn hide" id="ov-color-pill" style="height:26px;padding:0 7px;font-size:9px" aria-label="Цвет обложки"></button>
         <button class="icon-btn" id="ov-share-btn" aria-label="Поделиться"></button>
         <button class="icon-btn" id="ov-add-pl-btn" aria-label="В плейлист"></button>
       </div>
@@ -607,6 +617,11 @@
       prioritizeFull: true,
       autoSkip: true,
       waveEnergy: "balanced",
+      coverTheme: true,
+      coverThemeIntensity: "balanced",
+      lockedAccentHex: "",
+      fxTransitionMs: 750,
+      ecoMode: false,
       likes: [],
       history: [],
       playlists: [],
@@ -638,6 +653,10 @@
       if (!Array.isArray(d.eqSlotB) || d.eqSlotB.length !== 10) d.eqSlotB = [8,7,5,2,0,0,0.5,1,1.5,1];
       if (!d.audioFx) d.audioFx = { mode: "normal", speed: 1.0, pitch: 1.0, pitchLinked: true, reverb: 0 };
       if (!d.skippedArtists || typeof d.skippedArtists !== "object") d.skippedArtists = {};
+      if (typeof d.coverTheme !== "boolean") d.coverTheme = true;
+      if (!d.coverThemeIntensity) d.coverThemeIntensity = "balanced";
+      if (typeof d.fxTransitionMs !== "number") d.fxTransitionMs = 750;
+      if (typeof d.ecoMode !== "boolean") d.ecoMode = false;
       return d;
     } catch { return defaultState(); }
   }
@@ -998,22 +1017,87 @@
     if (trackKey(currentTrack) === key) { lyrState = Object.assign({ key, loading: false }, parsed); lyrActiveIdx = -1; if (ovOpen && ovTab === "lyrics") renderOvBody(); }
   }
 
+  // Adaptive Cover-Art Theme (powered by AndroidX Palette + Glide)
+  let liveAccentRgb = [255, 90, 31], liveAccentHex = "#FF5A1F", themeMorphRaf = null;
+  const paletteCache = new Map();
+  function applyAccentRgb(r, g, b, smooth = true) {
+    const inten = state.coverThemeIntensity || "balanced";
+    const a1 = inten === "vivid" ? 0.22 : inten === "soft" ? 0.08 : 0.14;
+    const a2 = inten === "vivid" ? 0.12 : inten === "soft" ? 0.04 : 0.06;
+    const root = document.documentElement;
+    const setVals = (cr, cg, cb) => {
+      const ri = Math.round(cr), gi = Math.round(cg), bi = Math.round(cb);
+      const hx = "#" + [ri, gi, bi].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("").toUpperCase();
+      root.style.setProperty("--accent", hx);
+      root.style.setProperty("--tint-rgb", `${ri}, ${gi}, ${bi}`);
+      root.style.setProperty("--accent-soft", `rgba(${ri}, ${gi}, ${bi}, ${a1})`);
+      root.style.setProperty("--cover-bg-a", `rgba(${ri}, ${gi}, ${bi}, ${a1})`);
+      root.style.setProperty("--cover-bg-b", `rgba(${ri}, ${gi}, ${bi}, ${a2})`);
+      liveAccentRgb = [ri, gi, bi];
+      liveAccentHex = hx;
+      const cp = document.getElementById("ov-color-pill");
+      if (cp) {
+        if (state.coverTheme) {
+          cp.classList.remove("hide");
+          cp.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:${hx};display:inline-block"></span>${state.lockedAccentHex ? "LOCK " : ""}${hx.slice(1)}`;
+        } else cp.classList.add("hide");
+      }
+    };
+    if (themeMorphRaf) { cancelAnimationFrame(themeMorphRaf); themeMorphRaf = null; }
+    if (!smooth || state.ecoMode) { setVals(r, g, b); return; }
+    const [sr, sg, sb] = liveAccentRgb, t0 = performance.now(), dur = 480;
+    const step = (now) => {
+      const raw = Math.min(1, (now - t0) / dur);
+      const ease = 1 - Math.pow(1 - raw, 3);
+      setVals(sr + (r - sr) * ease, sg + (g - sg) * ease, sb + (b - sb) * ease);
+      if (raw < 1) themeMorphRaf = requestAnimationFrame(step);
+      else themeMorphRaf = null;
+    };
+    themeMorphRaf = requestAnimationFrame(step);
+  }
+  function hexToRgbTuple(hex) {
+    const m = String(hex || "").match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [255, 90, 31];
+  }
+  async function syncThemeFromTrack(track) {
+    document.body.classList.toggle("eco-ram", !!state.ecoMode);
+    if (!state.coverTheme) { applyAccentRgb(255, 90, 31, true); return; }
+    if (state.lockedAccentHex) { const t = hexToRgbTuple(state.lockedAccentHex); applyAccentRgb(t[0], t[1], t[2], true); return; }
+    const url = track && track.coverUrl;
+    if (!url || !/^https?:\/\//i.test(url)) { applyAccentRgb(255, 90, 31, true); return; }
+    if (paletteCache.has(url)) { const c = paletteCache.get(url); applyAccentRgb(c.r, c.g, c.b, true); return; }
+    if (!Native || !Native.extractCoverPalette) { applyAccentRgb(255, 90, 31, true); return; }
+    const data = await callNative("extractCoverPalette", [url], 5500);
+    if (data && typeof data.r === "number") {
+      if (paletteCache.size >= 40) paletteCache.delete(paletteCache.keys().next().value);
+      paletteCache.set(url, data);
+      if (currentTrack && currentTrack.coverUrl === url && state.coverTheme && !state.lockedAccentHex) {
+        applyAccentRgb(data.r, data.g, data.b, true);
+      }
+    }
+  }
+
   // Audio Push
   function applyEqToNative() {
     if (!Native || !Native.setEq10) return;
     Native.setEq10(JSON.stringify(state.eqGains), state.eqPreamp || 0, !!state.eqAutoPreamp, !!state.eqSubCut, !!state.eqBypass);
   }
-  function applyFxToNative() {
-    if (!Native || !Native.setAudioFx) return;
+  function applyFxToNative(smoothMs = 0) {
+    if (!Native) return;
     const fx = state.audioFx;
-    Native.setAudioFx(fx.speed || 1, fx.pitchLinked ? (fx.pitch || fx.speed || 1) : 1.0, fx.reverb || 0);
+    const pitchVal = fx.pitchLinked ? (fx.pitch || fx.speed || 1) : 1.0;
+    if (smoothMs > 0 && Native.setAudioFxSmooth) Native.setAudioFxSmooth(fx.speed || 1, pitchVal, fx.reverb || 0, smoothMs);
+    else if (Native.setAudioFx) Native.setAudioFx(fx.speed || 1, pitchVal, fx.reverb || 0);
   }
   function applyVibeMode(modeId) {
     const vm = VIBE_MODES[modeId] || VIBE_MODES.normal;
     state.audioFx = { mode: modeId, speed: vm.speed, pitch: vm.pitch, pitchLinked: vm.linked, reverb: vm.reverb };
-    saveState(); applyFxToNative(); updateMiniAndOverlayChrome();
+    saveState();
+    const trMs = state.ecoMode ? 0 : (state.fxTransitionMs || 0);
+    applyFxToNative(trMs);
+    updateMiniAndOverlayChrome();
     if (ovOpen && (ovTab === "cover" || ovTab === "fx")) renderOvBody();
-    toast("Режим: " + vm.label);
+    toast(trMs > 0 ? `${vm.label} (плавно ${(trMs/1000).toFixed(1)}с)` : `Режим: ${vm.label}`);
   }
   function applyLoopToNative() { if (Native && Native.setLoop) Native.setLoop(loopAMs, loopBMs); }
   function applySleepMode(mode) {
@@ -1062,7 +1146,7 @@
     saveState();
 
     document.getElementById("app").classList.add("has-track");
-    updateMiniAndOverlayChrome(); fetchLyricsFor(track); applyEqToNative(); applyFxToNative(); applyLoopToNative();
+    updateMiniAndOverlayChrome(); syncThemeFromTrack(track); fetchLyricsFor(track); applyEqToNative(); applyFxToNative(0); applyLoopToNative();
     if (Native) Native.playTrack(track.artist || "", track.title || "", Math.round(track.duration || 0), track.previewUrl || "", !!state.prioritizeFull, track.coverUrl || "");
     else toast("Воспроизведение работает внутри Android APK");
     prewarmUpcoming();
@@ -1567,6 +1651,10 @@
         <div class="quick-fx">${Object.entries(VIBE_MODES).map(([id,m]) => `<button class="fx-chip${fx.mode===id?" active":""}" data-vm="${id}">${m.label}</button>`).join("")}</div>
         <div class="fx-row"><span class="fx-lbl">Скорость</span><input type="range" class="hifi-range" id="fx-sp" min="0.6" max="1.6" step="0.02" value="${fx.speed||1}"/><span class="fx-val" id="fx-spv">${(fx.speed||1).toFixed(2)}x</span></div>
         <div class="fx-row"><span class="fx-lbl">Reverb</span><input type="range" class="hifi-range" id="fx-rv" min="0" max="1" step="0.02" value="${fx.reverb||0}"/><span class="fx-val" id="fx-rvv">${Math.round((fx.reverb||0)*100)}%</span></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)">
+          <span class="mono" style="font-size:9.5px;color:var(--muted)">ПЛАВНЫЙ ПЕРЕХОД</span>
+          <div style="display:flex;gap:3px">${[[0,"0с"],[500,"0.5с"],[750,"0.75с"],[1200,"1.2с"]].map(([ms,lbl])=>`<button class="lyr-btn${(state.fxTransitionMs||0)===ms?" active":""}" data-ft="${ms}">${lbl}</button>`).join("")}</div>
+        </div>
       </div>
       <div class="fx-card">
         <div class="sec-head" style="margin-top:0"><div class="sec-title">A–B Петля фрагмента</div>${(loopAMs>=0||loopBMs>=0)?`<button class="lyr-btn" id="ab-clr">Сброс</button>`:""}</div>
@@ -1581,7 +1669,8 @@
       </div>
       <div class="mono" style="font-size:9.5px;color:var(--dim);text-align:center">${esc(engineInfoText)}</div>`;
       body.querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => applyVibeMode(b.getAttribute("data-vm")));
-      document.getElementById("fx-link").onclick = () => { fx.pitchLinked=!fx.pitchLinked; if (fx.pitchLinked) fx.pitch=fx.speed; saveState(); applyFxToNative(); renderOvBody(); };
+      body.querySelectorAll("[data-ft]").forEach((b) => b.onclick = () => { state.fxTransitionMs = parseInt(b.getAttribute("data-ft"), 10); saveState(); renderOvBody(); });
+      document.getElementById("fx-link").onclick = () => { fx.pitchLinked=!fx.pitchLinked; if (fx.pitchLinked) fx.pitch=fx.speed; saveState(); applyFxToNative(0); renderOvBody(); };
       document.getElementById("fx-sp").oninput = (e) => { const v=parseFloat(e.target.value); fx.speed=v; if (fx.pitchLinked) fx.pitch=v; fx.mode="custom"; document.getElementById("fx-spv").textContent=v.toFixed(2)+"x"; applyFxToNative(); updateMiniAndOverlayChrome(); };
       document.getElementById("fx-sp").onchange = saveState;
       document.getElementById("fx-rv").oninput = (e) => { const v=parseFloat(e.target.value); fx.reverb=v; document.getElementById("fx-rvv").textContent=Math.round(v*100)+"%"; applyFxToNative(); };
@@ -1616,9 +1705,14 @@
   function openSettings() {
     openSheet(`<div class="sheet-head"><div class="sheet-title">Настройки</div><button class="icon-btn" id="sh-x">${ICONS.close}</button></div>
       <div class="field"><label>Страна чарта и поиска</label><div class="chip-row">${COUNTRIES.map((c)=>`<button class="chip${state.country===c?" active":""}" data-cc="${c}">${c==="GLOBAL"?"Мир":c}</button>`).join("")}</div></div>
-      <div class="toggle-row"><div><div style="font-weight:600">Полные треки (MP3)</div><div style="font-size:11px;color:var(--muted)">muzofond / hitmotop вместо 30с превью</div></div><button class="switch${state.prioritizeFull?" on":""}" id="sw-full"></button></div>
+      <div class="toggle-row"><div><div style="font-weight:600">Интерфейс под обложку</div><div style="font-size:11px;color:var(--muted)">AndroidX Palette + Glide (${esc(liveAccentHex)})</div></div><button class="switch${state.coverTheme?" on":""}" id="sw-theme"></button></div>
+      <div class="field" style="margin-top:8px"><label>Интенсивность цвета</label><div class="chip-row">${[["soft","Мягко"],["balanced","Баланс"],["vivid","Ярко"]].map(([id,l])=>`<button class="chip${(state.coverThemeIntensity||"balanced")===id?" active":""}" data-ci="${id}">${l}</button>`).join("")}${state.lockedAccentHex?`<button class="chip active" id="btn-unlock-col">Сбросить</button>`:""}</div></div>
+      <div class="field"><label>Плавный переход Sped Up / Slowed</label><div class="chip-row">${[[0,"0с"],[500,"0.5с"],[750,"0.75с"],[1200,"1.2с"]].map(([ms,l])=>`<button class="chip${(state.fxTransitionMs||0)===ms?" active":""}" data-ft-set="${ms}">${l}</button>`).join("")}</div></div>
+      <div class="toggle-row"><div><div style="font-weight:600">Эко-память (меньше ОЗУ)</div><div style="font-size:11px;color:var(--muted)">Отключает анимации и очищает кеши Glide/API</div></div><button class="switch${state.ecoMode?" on":""}" id="sw-eco"></button></div>
+      <div class="toggle-row"><div><div style="font-weight:600">Полные треки (MP3)</div><div style="font-size:11px;color:var(--muted)">muzofond / eu.hitmotop вместо 30с превью</div></div><button class="switch${state.prioritizeFull?" on":""}" id="sw-full"></button></div>
       <div class="toggle-row"><div><div style="font-weight:600">Автопропуск при сбое</div><div style="font-size:11px;color:var(--muted)">Если оба источника недоступны</div></div><button class="switch${state.autoSkip?" on":""}" id="sw-skip"></button></div>
-      <div class="hero-btns" style="margin-top:12px"><button class="btn-ghost" id="btn-exp" style="flex:1;justify-content:center">Бэкап JSON</button><button class="btn-ghost" id="btn-imp" style="flex:1;justify-content:center">Импорт JSON</button></div>
+      <div class="hero-btns" style="margin-top:12px"><button class="btn-ghost" id="btn-trim" style="flex:1;justify-content:center">Очистить ОЗУ</button><button class="btn-ghost" id="btn-exp" style="flex:1;justify-content:center">Бэкап JSON</button></div>
+      <div class="hero-btns" style="margin-top:7px"><button class="btn-ghost" id="btn-imp" style="flex:1;justify-content:center">Импорт JSON</button></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
         <span class="mono" style="font-size:9.5px;color:var(--dim)">featMusic v1.0.0 · ExoPlayer</span>
         <button class="btn-danger" id="btn-reset">${resetArm?"Точно сбросить?":"Сбросить кеш"}</button>
@@ -1626,6 +1720,12 @@
       <div style="margin-top:8px;font-size:10.5px;color:var(--muted)">${esc(engineInfoText)}</div>`, (root) => {
       document.getElementById("sh-x").onclick = closeSheet;
       root.querySelectorAll("[data-cc]").forEach((b) => b.onclick = () => { state.country=b.getAttribute("data-cc"); document.getElementById("country-pill").textContent=state.country==="GLOBAL"?"МИР":state.country; searchCache.clear(); saveState(); closeSheet(); loadHome(); });
+      document.getElementById("sw-theme").onclick = (e) => { state.coverTheme=!state.coverTheme; e.currentTarget.classList.toggle("on", state.coverTheme); saveState(); syncThemeFromTrack(currentTrack); };
+      root.querySelectorAll("[data-ci]").forEach((b) => b.onclick = () => { state.coverThemeIntensity=b.getAttribute("data-ci"); state.lockedAccentHex=""; saveState(); syncThemeFromTrack(currentTrack); openSettings(); });
+      const uc = document.getElementById("btn-unlock-col"); if (uc) uc.onclick = () => { state.lockedAccentHex=""; saveState(); syncThemeFromTrack(currentTrack); openSettings(); };
+      root.querySelectorAll("[data-ft-set]").forEach((b) => b.onclick = () => { state.fxTransitionMs=parseInt(b.getAttribute("data-ft-set"),10); saveState(); openSettings(); });
+      document.getElementById("sw-eco").onclick = (e) => { state.ecoMode=!state.ecoMode; e.currentTarget.classList.toggle("on", state.ecoMode); saveState(); document.body.classList.toggle("eco-ram", state.ecoMode); if (state.ecoMode) { paletteCache.clear(); searchCache.clear(); if (Native && Native.trimMemory) Native.trimMemory(); toast("Эко-память включена"); } };
+      document.getElementById("btn-trim").onclick = () => { paletteCache.clear(); searchCache.clear(); lyricsCache.clear(); if (Native && Native.trimMemory) Native.trimMemory(); toast("Кеш ОЗУ очищен"); };
       document.getElementById("sw-full").onclick = (e) => { state.prioritizeFull=!state.prioritizeFull; e.currentTarget.classList.toggle("on", state.prioritizeFull); saveState(); };
       document.getElementById("sw-skip").onclick = (e) => { state.autoSkip=!state.autoSkip; e.currentTarget.classList.toggle("on", state.autoSkip); saveState(); };
       document.getElementById("btn-exp").onclick = () => {
@@ -1759,6 +1859,12 @@
     document.getElementById("ov-close-btn").onclick = () => setOverlayOpen(false);
     document.getElementById("ov-share-btn").innerHTML = ICONS.share;
     document.getElementById("ov-share-btn").onclick = () => shareTrack(currentTrack);
+    document.getElementById("ov-color-pill").onclick = () => {
+      state.lockedAccentHex = state.lockedAccentHex ? "" : liveAccentHex;
+      saveState();
+      syncThemeFromTrack(currentTrack);
+      toast(state.lockedAccentHex ? `Цвет закреплён: ${state.lockedAccentHex}` : "Свободная адаптация под обложку");
+    };
     document.getElementById("ov-add-pl-btn").innerHTML = ICONS.plus;
     document.getElementById("ov-add-pl-btn").onclick = () => openAddToPlaylist(currentTrack);
 
@@ -1791,7 +1897,8 @@
     sr.onchange = () => { if (Native) Native.seekTo(Math.round((parseInt(sr.value,10)/1000)*durMs)); isSeeking = false; };
 
     if (Native && Native.getEngineInfo) { try { engineInfoText = Native.getEngineInfo(); } catch {} }
-    startPollLoop(); applyEqToNative(); applyFxToNative(); updateMiniAndOverlayChrome();
+    document.body.classList.toggle("eco-ram", !!state.ecoMode);
+    startPollLoop(); applyEqToNative(); applyFxToNative(0); updateMiniAndOverlayChrome(); syncThemeFromTrack(currentTrack);
     authUser = loadSession();
     updateProfilePill();
     if (authUser) { loadHome(); }

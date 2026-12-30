@@ -127,6 +127,17 @@ public final class ApiClient {
         return HTTP;
     }
 
+    public static void trimCaches() {
+        synchronized (LYRICS_CACHE) { LYRICS_CACHE.clear(); }
+        synchronized (STREAM_CACHE) {
+            if (STREAM_CACHE.size() > 16) {
+                int toDrop = STREAM_CACHE.size() - 16;
+                java.util.Iterator<String> it = STREAM_CACHE.keySet().iterator();
+                while (it.hasNext() && toDrop-- > 0) { it.next(); it.remove(); }
+            }
+        }
+    }
+
     private static final Map<String, CacheEntry> STREAM_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<String, CacheEntry>(80, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, CacheEntry> eldest) { return size() > 100; }

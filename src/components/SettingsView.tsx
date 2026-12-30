@@ -1,24 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Globe, ShieldCheck, SlidersHorizontal, Download, Upload } from "lucide-react";
+import { Check, Globe, ShieldCheck, SlidersHorizontal, Download, Upload, Palette, Cpu } from "lucide-react";
 import { COUNTRIES, type CountryCode } from "@/lib/countries";
 import { exportLibraryBackup, importLibraryBackup, type LibraryBackup } from "@/lib/db";
-import type { AppSettings, RuntimeStatus } from "@/lib/types";
+import type { AppSettings, RuntimeStatus, ThemeIntensity } from "@/lib/types";
 
 interface SettingsViewProps {
   settings: AppSettings;
   runtimeStatus: RuntimeStatus;
+  liveAccentHex?: string;
   onUpdateSettings: (next: AppSettings) => void;
   onRefreshStatus: () => void;
+  onTrimMemory?: () => void;
   onDataImported?: () => void;
 }
 
 export function SettingsView({
   settings,
   runtimeStatus,
+  liveAccentHex = "#FF5A1F",
   onUpdateSettings,
   onRefreshStatus,
+  onTrimMemory,
   onDataImported,
 }: SettingsViewProps) {
   const [proxyInput, setProxyInput] = useState(runtimeStatus.ytDlpProxy || "");
@@ -281,6 +285,152 @@ export function SettingsView({
         >
           Сохранить ключи
         </button>
+      </section>
+
+      {/* Внешний вид под обложку и память */}
+      <section className="rounded-md bg-surface p-5 hairline-box space-y-4">
+        <div className="flex items-center justify-between gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <Palette className="h-4 w-4 text-accent" />
+            <div>
+              <h2 className="text-[15px] font-medium text-ink">
+                Интерфейс под обложку и производительность
+              </h2>
+              <p className="text-[12px] text-ink-muted">
+                Живая палитра (fast-average-color + colord), плавный переход режимов скорости и Эко-ОЗУ.
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex items-center gap-2 rounded-sm bg-bg px-2.5 py-1 font-mono text-[10.5px] hairline-box">
+            <span className="h-3 w-3 rounded-full ring-1 ring-white/15" style={{ backgroundColor: liveAccentHex }} />
+            <span className="text-ink">{liveAccentHex}</span>
+            {settings.lockedAccentHex && (
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, lockedAccentHex: undefined })}
+                className="text-accent hover:underline"
+              >
+                сброс
+              </button>
+            )}
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 rounded-sm bg-bg px-3.5 py-3 hairline-box cursor-pointer">
+          <div>
+            <div className="text-[13.5px] font-medium text-ink">Смена интерфейса под обложку играющего трека</div>
+            <div className="text-[12px] text-ink-muted">
+              Плавно перекрашивает акценты, прогресс, эквалайзер и свечение в цвет текущего релиза.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.coverTheme}
+            onChange={(e) => onUpdateSettings({ ...settings, coverTheme: e.target.checked })}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+        </label>
+
+        {settings.coverTheme && (
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <span className="text-[13px] text-ink-muted">Интенсивность цвета обложки</span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: "soft", label: "Мягко" },
+                  { id: "balanced", label: "Баланс" },
+                  { id: "vivid", label: "Ярко" },
+                ] as Array<{ id: ThemeIntensity; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ ...settings, coverThemeIntensity: opt.id, lockedAccentHex: undefined })
+                  }
+                  className={`rounded-sm px-2.5 py-1 font-mono text-[11px] hairline-box transition-colors ${
+                    settings.coverThemeIntensity === opt.id
+                      ? "bg-accent text-[#121210] border-accent font-semibold"
+                      : "bg-bg text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-4 flex-wrap pt-1">
+          <span className="text-[13px] text-ink-muted">Плавный переход Sped Up ↔ Обычная ↔ Slowed+</span>
+          <div className="flex items-center gap-1.5">
+            {[
+              { ms: 0, label: "Выкл" },
+              { ms: 500, label: "0.5с" },
+              { ms: 780, label: "0.8с" },
+              { ms: 1200, label: "1.2с" },
+            ].map((opt) => (
+              <button
+                key={opt.ms}
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, fxTransitionMs: opt.ms })}
+                className={`rounded-sm px-2.5 py-1 font-mono text-[11px] hairline-box transition-colors ${
+                  settings.fxTransitionMs === opt.ms
+                    ? "bg-accent text-[#121210] border-accent font-semibold"
+                    : "bg-bg text-ink-muted hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 rounded-sm bg-bg px-3.5 py-3 hairline-box cursor-pointer">
+          <div className="flex items-start gap-2.5">
+            <Cpu className="h-4 w-4 text-accent mt-0.5 shrink-0" />
+            <div>
+              <div className="text-[13.5px] font-medium text-ink">Режим «Эко-память» (меньше ОЗУ и GPU)</div>
+              <div className="text-[12px] text-ink-muted">
+                Отключает тяжёлые blur-слои и фоновые анимации, сжимает предзагрузку и очищает лишние кеши.
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.ecoMode}
+            onChange={(e) => {
+              onUpdateSettings({ ...settings, ecoMode: e.target.checked });
+              if (e.target.checked) onTrimMemory?.();
+            }}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 rounded-sm bg-bg px-3.5 py-3 hairline-box cursor-pointer">
+          <div>
+            <div className="text-[13.5px] font-medium text-ink">Компактная плотность списков</div>
+            <div className="text-[12px] text-ink-muted">
+              Меньше отступов в таблицах — больше треков на одном экране.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.compactUi}
+            onChange={(e) => onUpdateSettings({ ...settings, compactUi: e.target.checked })}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+        </label>
+
+        {onTrimMemory && (
+          <button
+            type="button"
+            onClick={onTrimMemory}
+            className="rounded-sm bg-bg px-3.5 py-1.5 font-mono text-[11px] text-ink-muted hairline-box hover:text-ink hover:border-hairline-strong"
+          >
+            Освободить кеш памяти сейчас
+          </button>
+        )}
       </section>
 
       {/* Воспроизведение и статус */}

@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -19,6 +20,11 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.palette.graphics.Palette;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.MemoryCategory;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -82,6 +88,7 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        try { Glide.get(this).setMemoryCategory(MemoryCategory.LOW); } catch (Exception ignored) {}
 
         Intent svcIntent = new Intent(this, PlaybackService.class);
         try { startService(svcIntent); } catch (Exception ignored) {}
@@ -221,7 +228,60 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setAudioFx(float speed, float pitch, float reverb) {
-            if (service != null) service.setAudioFx(speed, pitch, reverb);
+            if (service != null) service.setAudioFxSmooth(speed, pitch, reverb, 0);
+        }
+
+        @JavascriptInterface
+        public void setAudioFxSmooth(float speed, float pitch, float reverb, int durationMs) {
+            if (service != null) service.setAudioFxSmooth(speed, pitch, reverb, durationMs);
+        }
+
+        @JavascriptInterface
+        public void extractCoverPalette(String reqId, String coverUrl) {
+            bg.execute(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    if (coverUrl == null || !coverUrl.startsWith("http")) {
+                        out.put("hex", "#FF5A1F").put("r", 255).put("g", 90).put("b", 31).put("fallback", true);
+                    } else {
+                        Bitmap bmp = Glide.with(getApplicationContext())
+                                .asBitmap()
+                                .load(coverUrl)
+                                .diskCacheStrategy(DiskCacheStrategy.DATA)
+                                .override(96, 96)
+                                .centerCrop()
+                                .submit()
+                                .get();
+                        Palette p = Palette.from(bmp).maximumColorCount(12).generate();
+                        int rgb = p.getVibrantColor(p.getMutedColor(p.getDominantColor(0xFFFF5A1F)));
+                        int r = Color.red(rgb), g = Color.green(rgb), b = Color.blue(rgb);
+                        float[] hsl = new float[3];
+                        Color.RGBToHSV(r, g, b, hsl);
+                        if (hsl[1] < 0.14f || hsl[2] < 0.12f) {
+                            r = 255; g = 90; b = 31;
+                        } else {
+                            hsl[1] = Math.max(0.52f, Math.min(0.86f, hsl[1]));
+                            hsl[2] = Math.max(0.66f, Math.min(0.95f, hsl[2]));
+                            int tuned = Color.HSVToColor(hsl);
+                            r = Color.red(tuned); g = Color.green(tuned); b = Color.blue(tuned);
+                        }
+                        String hex = String.format("#%02X%02X%02X", r, g, b);
+                        out.put("hex", hex).put("r", r).put("g", g).put("b", b).put("fallback", false);
+                    }
+                } catch (Exception e) {
+                    try { out.put("hex", "#FF5A1F").put("r", 255).put("g", 90).put("b", 31).put("fallback", true); } catch (Exception ignored) {}
+                }
+                emitJs("window.__FM_RESOLVE && window.__FM_RESOLVE(" + quote(reqId) + "," + quote(out.toString()) + ")");
+            });
+        }
+
+        @JavascriptInterface
+        public void trimMemory() {
+            runOnUiThread(() -> {
+                try { Glide.get(MainActivity.this).clearMemory(); } catch (Exception ignored) {}
+                try { if (webView != null) webView.clearCache(false); } catch (Exception ignored) {}
+                ApiClient.trimCaches();
+            });
         }
 
         @JavascriptInterface
@@ -305,6 +365,18 @@ public class MainActivity extends Activity {
         webView.evaluateJavascript("window.__FM_BACK ? window.__FM_BACK() : false", value -> {
             if (!"true".equals(value)) moveTaskToBack(true);
         });
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        try { Glide.get(this).trimMemory(level); } catch (Exception ignored) {}
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ApiClient.trimCaches();
+            if (webView != null) {
+                try { webView.clearCache(false); } catch (Exception ignored) {}
+            }
+        }
     }
 
     @Override

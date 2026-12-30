@@ -31,10 +31,18 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+
+import java.io.File;
 
 import java.io.InputStream;
 import java.util.HashMap;
@@ -89,6 +97,8 @@ public class PlaybackService extends Service {
 
     private ExoPlayer exo;
     private OkHttpDataSource.Factory okFactory;
+    private SimpleCache mediaCache;
+    private StandaloneDatabaseProvider cacheDb;
     private DynamicsProcessing dynamics;
     private Equalizer legacyEq;
     private PresetReverb reverb;
@@ -113,6 +123,7 @@ public class PlaybackService extends Service {
     private float fxSpeed = 1.0f;
     private float fxPitch = 1.0f;
     private float fxReverb = 0.0f;
+    private Runnable fxRampRunnable = null;
 
     // A-B Loop
     private int loopAMs = -1;
@@ -173,10 +184,26 @@ public class PlaybackService extends Service {
         OkHttpClient client = ApiClient.getSharedHttpClient();
         okFactory = new OkHttpDataSource.Factory(client).setUserAgent(UA);
 
+        // Hard 8 MB audio RAM buffer cap + 120 MB LRU disk cache (SimpleCache) for zero-traffic replay/seek!
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 50000, 1500, 3000)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBufferDurationsMs(12000, 32000, 1200, 2500)
+                .setTargetBufferBytes(8 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
+
+        DefaultMediaSourceFactory mediaFactory;
+        try {
+            File cacheDir = new File(getCacheDir(), "exo_media_cache");
+            cacheDb = new StandaloneDatabaseProvider(this);
+            mediaCache = new SimpleCache(cacheDir, new LeastRecentlyUsedCacheEvictor(120L * 1024L * 1024L), cacheDb);
+            CacheDataSource.Factory cacheFactory = new CacheDataSource.Factory()
+                    .setCache(mediaCache)
+                    .setUpstreamDataSourceFactory(okFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+            mediaFactory = new DefaultMediaSourceFactory(cacheFactory);
+        } catch (Exception ignored) {
+            mediaFactory = new DefaultMediaSourceFactory(okFactory);
+        }
 
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -184,7 +211,7 @@ public class PlaybackService extends Service {
                 .build();
 
         exo = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(okFactory))
+                .setMediaSourceFactory(mediaFactory)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(attrs, true)
                 .setHandleAudioBecomingNoisy(true)
@@ -381,22 +408,22 @@ public class PlaybackService extends Service {
         if (urlStr == null || urlStr.isEmpty() || !urlStr.startsWith("http")) return;
         ioPool.execute(() -> {
             try {
-                Request req = new Request.Builder().url(urlStr).header("User-Agent", UA).build();
-                try (Response resp = ApiClient.getSharedHttpClient().newCall(req).execute()) {
-                    if (!resp.isSuccessful() || resp.body() == null) return;
-                    ResponseBody body = resp.body();
-                    try (InputStream in = body.byteStream()) {
-                        Bitmap bmp = BitmapFactory.decodeStream(in);
-                        if (bmp != null) {
-                            final Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.min(256, bmp.getWidth()), Math.min(256, bmp.getHeight()), true);
-                            main.post(() -> {
-                                if (seq != playSeq.get()) return;
-                                currentArt = scaled;
-                                updateMediaMetadata();
-                                updateNotification(isPlaying(), isPlaying() || isLoading);
-                            });
-                        }
-                    }
+                // Downsampled 256x256 via Glide (bounded disk/RAM cache instead of raw BitmapFactory!)
+                final Bitmap scaled = Glide.with(getApplicationContext())
+                        .asBitmap()
+                        .load(urlStr)
+                        .diskCacheStrategy(DiskCacheStrategy.DATA)
+                        .override(256, 256)
+                        .centerCrop()
+                        .submit()
+                        .get();
+                if (scaled != null) {
+                    main.post(() -> {
+                        if (seq != playSeq.get()) return;
+                        currentArt = scaled;
+                        updateMediaMetadata();
+                        updateNotification(isPlaying(), isPlaying() || isLoading);
+                    });
                 }
             } catch (Exception ignored) {}
         });
@@ -441,15 +468,68 @@ public class PlaybackService extends Service {
         });
     }
 
+    private void cancelFxRamp() {
+        if (fxRampRunnable != null) {
+            main.removeCallbacks(fxRampRunnable);
+            fxRampRunnable = null;
+        }
+    }
+
     public void setAudioFx(float speed, float pitch, float reverbAmount) {
+        setAudioFxSmooth(speed, pitch, reverbAmount, 0);
+    }
+
+    public void setAudioFxSmooth(float speed, float pitch, float reverbAmount, int durationMs) {
         main.post(() -> {
-            fxSpeed = Math.max(0.55f, Math.min(1.75f, speed));
-            fxPitch = Math.max(0.55f, Math.min(1.75f, pitch));
-            fxReverb = Math.max(0f, Math.min(1f, reverbAmount));
-            if (exo != null) {
-                exo.setPlaybackParameters(new PlaybackParameters(fxSpeed, fxPitch));
+            cancelFxRamp();
+            final float targetSpeed = Math.max(0.55f, Math.min(1.75f, speed));
+            final float targetPitch = Math.max(0.55f, Math.min(1.75f, pitch));
+            final float targetReverb = Math.max(0f, Math.min(1f, reverbAmount));
+            final int dur = Math.max(0, Math.min(2000, durationMs));
+
+            final float startSpeed = fxSpeed;
+            final float startPitch = fxPitch;
+            final float startReverb = fxReverb;
+            boolean small = Math.abs(targetSpeed - startSpeed) < 0.01f
+                    && Math.abs(targetPitch - startPitch) < 0.01f
+                    && Math.abs(targetReverb - startReverb) < 0.01f;
+
+            if (dur <= 30 || small || exo == null) {
+                fxSpeed = targetSpeed;
+                fxPitch = targetPitch;
+                fxReverb = targetReverb;
+                if (exo != null) exo.setPlaybackParameters(new PlaybackParameters(fxSpeed, fxPitch));
+                applyReverb();
+                return;
             }
-            applyReverb();
+
+            final long t0 = android.os.SystemClock.uptimeMillis();
+            final Runnable step = new Runnable() {
+                @Override
+                public void run() {
+                    long elapsed = android.os.SystemClock.uptimeMillis() - t0;
+                    float raw = Math.min(1f, (float) elapsed / (float) dur);
+                    // Cubic ease-out for smooth tape/vinyl ramp: Sped Up <-> Normal <-> Slowed+
+                    float ease = 1f - (float) Math.pow(1f - raw, 3.0);
+                    fxSpeed = startSpeed + (targetSpeed - startSpeed) * ease;
+                    fxPitch = startPitch + (targetPitch - startPitch) * ease;
+                    fxReverb = startReverb + (targetReverb - startReverb) * ease;
+                    if (exo != null) {
+                        exo.setPlaybackParameters(new PlaybackParameters(fxSpeed, fxPitch));
+                    }
+                    applyReverb();
+                    if (raw < 1f) {
+                        main.postDelayed(this, 28);
+                    } else {
+                        fxSpeed = targetSpeed;
+                        fxPitch = targetPitch;
+                        fxReverb = targetReverb;
+                        fxRampRunnable = null;
+                    }
+                }
+            };
+            fxRampRunnable = step;
+            main.post(step);
         });
     }
 
@@ -495,8 +575,8 @@ public class PlaybackService extends Service {
 
     public String getEngineInfo() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? "ExoPlayer 1.4 · OkHttp 4 · DynamicsProcessing 10-Band + Limiter"
-                : "ExoPlayer 1.4 · OkHttp 4 · EQ + Headroom";
+                ? "ExoPlayer 1.4 · SimpleCache 120MB · Glide · Palette · DynamicsProcessing"
+                : "ExoPlayer 1.4 · SimpleCache 120MB · Glide · Palette · EQ";
     }
 
     private void attachAudioEffects(int sessionId) {
@@ -711,10 +791,12 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         playSeq.incrementAndGet();
+        cancelFxRamp();
         main.removeCallbacksAndMessages(null);
         ioPool.shutdownNow();
         releaseEffects();
         if (exo != null) { try { exo.release(); } catch (Exception ignored) {} exo = null; }
+        if (mediaCache != null) { try { mediaCache.release(); } catch (Exception ignored) {} mediaCache = null; }
         if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
         super.onDestroy();
     }

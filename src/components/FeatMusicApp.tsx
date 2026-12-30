@@ -78,6 +78,13 @@ import { ShortcutsModal } from "./ShortcutsModal";
 import { PlaylistsView, PLAYLIST_COLORS } from "./PlaylistsView";
 import { PlaylistDetailView } from "./PlaylistDetailView";
 import { AuthGate, clearAuthSession, loadActiveAuthUser } from "./AuthGate";
+import {
+  DEFAULT_ACCENT,
+  applyThemePalette,
+  extractCoverPalette,
+  paletteFromHex,
+  trimPaletteCache,
+} from "@/lib/theme/cover-palette";
 
 const SKIPS_KEY = "featmusic_skips_v1";
 
@@ -127,6 +134,7 @@ export function FeatMusicApp() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [liveAccentHex, setLiveAccentHex] = useState(DEFAULT_ACCENT.hex);
 
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>({
     ytDlp: false,
@@ -686,6 +694,8 @@ export function FeatMusicApp() {
 
   const engine = useAudioEngine({
     crossfadeSeconds: settings.crossfadeSeconds,
+    fxTransitionMs: settings.fxTransitionMs,
+    ecoMode: settings.ecoMode,
     prioritizeFullTracks: settings.prioritizeFullTracks,
     autoSkipErrors: settings.autoSkipErrors,
     onTrackStarted: (track) => {
@@ -722,6 +732,62 @@ export function FeatMusicApp() {
   useEffect(() => {
     engine.setCrossfadeSeconds(settings.crossfadeSeconds);
   }, [settings.crossfadeSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Eco-RAM & Compact UI body classes
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.body.classList.toggle("eco-ram", Boolean(settings.ecoMode));
+    document.body.classList.toggle("compact-ui", Boolean(settings.compactUi));
+    if (settings.ecoMode) {
+      trimPaletteCache();
+      engine.trimMemory();
+    }
+  }, [settings.ecoMode, settings.compactUi]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dynamic adaptive UI color theme extracted from playing track cover art
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    if (!settings.coverTheme) {
+      applyThemePalette(DEFAULT_ACCENT, settings.coverThemeIntensity, 420);
+      setLiveAccentHex(DEFAULT_ACCENT.hex);
+      return;
+    }
+    if (settings.lockedAccentHex) {
+      const locked = paletteFromHex(settings.lockedAccentHex);
+      applyThemePalette(locked, settings.coverThemeIntensity, 420);
+      setLiveAccentHex(locked.hex);
+      return;
+    }
+    const coverUrl = engine.currentTrack?.coverUrl;
+    if (!coverUrl) {
+      applyThemePalette(DEFAULT_ACCENT, settings.coverThemeIntensity, 460);
+      setLiveAccentHex(DEFAULT_ACCENT.hex);
+      return;
+    }
+    let cancelled = false;
+    void extractCoverPalette(coverUrl, settings.coverThemeIntensity).then((pal) => {
+      if (cancelled) return;
+      applyThemePalette(pal, settings.coverThemeIntensity, settings.ecoMode ? 0 : 540);
+      setLiveAccentHex(pal.hex);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    settingsLoaded,
+    settings.coverTheme,
+    settings.coverThemeIntensity,
+    settings.lockedAccentHex,
+    settings.ecoMode,
+    engine.currentTrack?.coverUrl,
+  ]);
+
+  const handleTrimMemory = useCallback(() => {
+    trimPaletteCache();
+    searchCacheRef.current.clear();
+    engine.trimMemory();
+    showToast("Кеши памяти очищены");
+  }, [engine, showToast]);
 
   currentTrackIdRef.current = engine.currentTrack?.id || null;
   queueRef.current = queue;
@@ -1545,7 +1611,7 @@ export function FeatMusicApp() {
         className="pointer-events-none fixed inset-0 z-0"
         style={{
           background:
-            "radial-gradient(58% 42% at 86% 4%, rgba(255,90,31,0.11) 0%, transparent 72%), radial-gradient(46% 36% at 24% 0%, rgba(255,90,31,0.06) 0%, transparent 70%), linear-gradient(180deg, rgba(18,18,16,0.92) 0%, #121210 55%)",
+            "radial-gradient(58% 42% at 86% 4%, var(--cover-bg-a) 0%, transparent 72%), radial-gradient(46% 36% at 24% 0%, var(--cover-bg-b) 0%, transparent 70%), linear-gradient(180deg, rgba(18,18,16,0.92) 0%, #121210 55%)",
         }}
       />
 
@@ -1697,7 +1763,7 @@ export function FeatMusicApp() {
                   className="pointer-events-none absolute inset-0"
                   style={{
                     background:
-                      "radial-gradient(52% 85% at 12% 10%, rgba(255,90,31,0.16) 0%, transparent 72%), radial-gradient(45% 80% at 90% 50%, rgba(255,90,31,0.08) 0%, transparent 70%)",
+                      "radial-gradient(52% 85% at 12% 10%, var(--cover-bg-a) 0%, transparent 72%), radial-gradient(45% 80% at 90% 50%, var(--cover-bg-b) 0%, transparent 70%)",
                   }}
                 />
                 <div className="relative space-y-3 min-w-0">
@@ -2765,8 +2831,10 @@ export function FeatMusicApp() {
             <SettingsView
               settings={settings}
               runtimeStatus={runtimeStatus}
+              liveAccentHex={liveAccentHex}
               onUpdateSettings={handleUpdateSettings}
               onRefreshStatus={refreshStatus}
+              onTrimMemory={handleTrimMemory}
               onDataImported={() => {
                 setSettings(loadSettings());
                 engine.setEq(loadEqSettings());
@@ -2870,6 +2938,17 @@ export function FeatMusicApp() {
         isLiked={Boolean(engine.currentTrack && likedIds.has(engine.currentTrack.id))}
         eq={engine.eq}
         audioFx={engine.audioFx}
+        isRampingFx={engine.isRampingFx}
+        fxTransitionMs={settings.fxTransitionMs}
+        liveAccentHex={liveAccentHex}
+        accentLocked={Boolean(settings.lockedAccentHex)}
+        coverThemeEnabled={settings.coverTheme}
+        onFxTransitionChange={(ms) => handleUpdateSettings({ ...settings, fxTransitionMs: ms })}
+        onToggleLockAccent={() => {
+          const nextHex = settings.lockedAccentHex ? undefined : liveAccentHex;
+          handleUpdateSettings({ ...settings, lockedAccentHex: nextHex });
+          showToast(nextHex ? `Цвет закреплён: ${nextHex}` : "Свободная адаптация под обложку");
+        }}
         loopA={engine.loopA}
         loopB={engine.loopB}
         sleepMode={engine.sleepMode}

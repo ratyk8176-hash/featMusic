@@ -51,6 +51,13 @@ interface NowPlayingOverlayProps {
   isLiked: boolean;
   eq: EqSettings;
   audioFx: AudioFxSettings;
+  isRampingFx?: boolean;
+  fxTransitionMs?: number;
+  liveAccentHex?: string;
+  accentLocked?: boolean;
+  coverThemeEnabled?: boolean;
+  onFxTransitionChange?: (ms: number) => void;
+  onToggleLockAccent?: () => void;
   loopA: number | null;
   loopB: number | null;
   sleepMode: SleepMode;
@@ -127,6 +134,13 @@ export function NowPlayingOverlay({
   isLiked,
   eq,
   audioFx,
+  isRampingFx = false,
+  fxTransitionMs = 780,
+  liveAccentHex = "#FF5A1F",
+  accentLocked = false,
+  coverThemeEnabled = true,
+  onFxTransitionChange,
+  onToggleLockAccent,
   loopA,
   loopB,
   sleepMode,
@@ -213,6 +227,22 @@ export function NowPlayingOverlay({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {coverThemeEnabled && onToggleLockAccent && (
+                <button
+                  type="button"
+                  onClick={onToggleLockAccent}
+                  className={`inline-flex items-center gap-1.5 rounded-sm bg-surface px-2.5 py-1.5 font-mono text-[10px] hairline-box hover:border-hairline-strong ${
+                    accentLocked ? "border-accent/60 text-accent" : "text-ink-muted"
+                  }`}
+                  title={accentLocked ? "Цвет закреплён (нажми для снятия)" : "Закрепить цвет из обложки"}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full ring-1 ring-white/20"
+                    style={{ backgroundColor: liveAccentHex }}
+                  />
+                  <span className="hidden sm:inline">{accentLocked ? "LOCK " : ""}{liveAccentHex}</span>
+                </button>
+              )}
               {track.source !== "local" && (
                 <button
                   type="button"
@@ -434,8 +464,13 @@ export function NowPlayingOverlay({
                 <div className="space-y-3 rounded-md bg-surface/75 p-3.5 hairline-box">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
-                        Версия трека
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
+                        <span>Версия трека</span>
+                        {isRampingFx && (
+                          <span className="rounded-sm bg-accent/15 px-1 py-px text-[8.5px] text-accent">
+                            ПЛАВНО…
+                          </span>
+                        )}
                       </span>
                       <button
                         type="button"
@@ -512,6 +547,35 @@ export function NowPlayingOverlay({
                       {Math.round(audioFx.reverb * 100)}%
                     </span>
                   </div>
+
+                  {onFxTransitionChange && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-hairline">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-muted">
+                        Плавный переход
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { ms: 0, lbl: "0с" },
+                          { ms: 500, lbl: "0.5с" },
+                          { ms: 780, lbl: "0.8с" },
+                          { ms: 1200, lbl: "1.2с" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.ms}
+                            type="button"
+                            onClick={() => onFxTransitionChange(opt.ms)}
+                            className={`rounded-sm px-1.5 py-0.5 font-mono text-[9.5px] hairline-box ${
+                              fxTransitionMs === opt.ms
+                                ? "bg-accent text-[#121210] border-accent font-semibold"
+                                : "bg-bg text-ink-muted hover:text-ink"
+                            }`}
+                          >
+                            {opt.lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-hairline">
                     <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">

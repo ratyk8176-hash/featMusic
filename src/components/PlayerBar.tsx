@@ -161,13 +161,13 @@ export function PlayerBar({
       >
         <div className="relative h-[2px] w-full bg-ink/[0.06] group-hover:h-[4px] transition-all">
           <div
-            className={`relative h-full bg-gradient-to-r from-accent via-[#FF7A45] to-accent transition-[width] duration-150 ease-linear ${
-              isPlaying ? "shadow-[0_0_12px_rgba(255,90,31,0.75)]" : ""
+            className={`relative h-full bg-accent transition-[width] duration-150 ease-linear ${
+              isPlaying ? "shadow-[0_0_12px_rgba(var(--tint-rgb),0.75)]" : ""
             }`}
             style={{ width: `${progressPct}%` }}
           >
             {track && (
-              <span className="absolute right-0 top-1/2 h-2.5 w-2.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-ink opacity-0 scale-50 shadow-[0_0_10px_rgba(255,90,31,0.9)] transition-all group-hover:opacity-100 group-hover:scale-100" />
+              <span className="absolute right-0 top-1/2 h-2.5 w-2.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-ink opacity-0 scale-50 shadow-[0_0_10px_rgba(var(--tint-rgb),0.9)] transition-all group-hover:opacity-100 group-hover:scale-100" />
             )}
           </div>
         </div>
@@ -187,7 +187,7 @@ export function PlayerBar({
               exit={{ opacity: 0.4, scale: 0.92 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               className={`group relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-bg hairline-box disabled:cursor-default transition-shadow duration-500 ${
-                isPlaying ? "border-accent/55 shadow-[0_0_18px_-4px_rgba(255,90,31,0.55)]" : ""
+                isPlaying ? "border-accent/55 shadow-[0_0_18px_-4px_rgba(var(--tint-rgb),0.55)]" : ""
               }`}
               title="Развернуть плеер (F)"
               aria-label="Развернуть плеер"

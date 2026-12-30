@@ -221,12 +221,20 @@ export interface AuthUser {
   createdAt: number;
 }
 
+export type ThemeIntensity = "soft" | "balanced" | "vivid";
+
 export interface AppSettings {
   country: CountryCode;
   prioritizeFullTracks: boolean;
   onlyFullTracks: boolean;
   crossfadeSeconds: number;
   autoSkipErrors: boolean;
+  coverTheme: boolean;
+  coverThemeIntensity: ThemeIntensity;
+  fxTransitionMs: number;
+  ecoMode: boolean;
+  compactUi: boolean;
+  lockedAccentHex?: string;
 }
 
 export interface RuntimeStatus {

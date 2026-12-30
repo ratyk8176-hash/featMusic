@@ -11,7 +11,12 @@
   --text: #F2EFE9;
   --text-muted: #938F86;
   --accent: #FF5A1F;
+  --accent-rgb: 255 90 31;
   --tint-rgb: 255, 90, 31;
+  --on-accent: #121210;
+  --cover-bg-a: rgba(255, 90, 31, 0.11);
+  --cover-bg-b: rgba(255, 90, 31, 0.06);
+  --surface-tint: rgba(255, 90, 31, 0.04);
 }
 
 * {
@@ -31,7 +36,7 @@ body {
 }
 
 ::selection {
-  background-color: rgba(255, 90, 31, 0.32);
+  background-color: rgba(var(--tint-rgb), 0.32);
   color: #F2EFE9;
 }
 
@@ -52,7 +57,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 90, 31, 0.5);
+  background: rgba(var(--tint-rgb), 0.5);
 }
 
 ::-webkit-scrollbar-corner {
@@ -106,7 +111,7 @@ input[type="range"].braun-mini::-webkit-slider-thumb {
 
 input[type="range"].braun-mini:hover::-webkit-slider-thumb {
   transform: scale(1.32);
-  box-shadow: 0 0 0 4px rgba(255, 90, 31, 0.22);
+  box-shadow: 0 0 0 4px rgba(var(--tint-rgb), 0.24);
 }
 
 input[type="range"].braun-mini::-moz-range-track {
@@ -202,7 +207,7 @@ input[type="range"].braun-mini::-moz-range-thumb {
 
 .vinyl-disc {
   background:
-    radial-gradient(circle at center, #141412 0 13%, #FF5A1F 13.5% 15.5%, #1A1A17 16% 24%, transparent 24.5%),
+    radial-gradient(circle at center, #141412 0 13%, var(--accent) 13.5% 15.5%, #1A1A17 16% 24%, transparent 24.5%),
     repeating-radial-gradient(
       circle at center,
       #10100E 0px,
@@ -225,8 +230,8 @@ input[type="range"].braun-mini::-moz-range-thumb {
 
 /* Концентрический ореол вокруг активного элемента */
 @keyframes haloPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.35), 0 10px 28px -12px rgba(255, 90, 31, 0.35); }
-  50% { box-shadow: 0 0 0 4px rgba(255, 90, 31, 0.08), 0 16px 36px -12px rgba(255, 90, 31, 0.55); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--tint-rgb), 0.35), 0 10px 28px -12px rgba(var(--tint-rgb), 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(var(--tint-rgb), 0.08), 0 16px 36px -12px rgba(var(--tint-rgb), 0.55); }
 }
 
 .playing-halo {
@@ -273,7 +278,7 @@ input[type="range"].braun-mini::-moz-range-thumb {
   transform: translateY(-3px);
   box-shadow:
     0 18px 38px -20px rgba(0, 0, 0, 0.82),
-    0 0 0 1px rgba(255, 90, 31, 0.2);
+    0 0 0 1px rgba(var(--tint-rgb), 0.24);
 }
 
 /* Быстрый CSS-stagger для строк таблицы (60fps даже на 50+ треках) */
@@ -341,6 +346,37 @@ input[type="range"].braun-mini::-moz-range-thumb {
 
 .sheen-hover:hover::after {
   animation: sheenSweep 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Режим Эко-память: отключает тяжёлые GPU backdrop-filter и фоновые анимации */
+body.eco-ram .backdrop-blur-xl,
+body.eco-ram .backdrop-blur-lg,
+body.eco-ram .backdrop-blur-md,
+body.eco-ram .backdrop-blur-sm {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+body.eco-ram .ambient-breathe,
+body.eco-ram .liquid-orb-a,
+body.eco-ram .liquid-orb-b,
+body.eco-ram .playing-halo,
+body.eco-ram .sheen-hover::after {
+  animation: none !important;
+}
+
+body.eco-ram .vinyl-spin {
+  animation: none !important;
+}
+
+/* Компактная плотность интерфейса */
+body.compact-ui main {
+  padding-top: 78px !important;
+}
+
+body.compact-ui .track-row-enter {
+  padding-top: 0.35rem !important;
+  padding-bottom: 0.35rem !important;
 }
 
 /* Уважение системной настройки уменьшенного движения */

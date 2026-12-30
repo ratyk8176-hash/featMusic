@@ -35,6 +35,8 @@ export { EQ_BANDS };
 
 interface AudioEngineOptions {
   crossfadeSeconds?: number;
+  fxTransitionMs?: number;
+  ecoMode?: boolean;
   prioritizeFullTracks?: boolean;
   autoSkipErrors?: boolean;
   onTrackStarted?: (track: Track) => void;
@@ -58,6 +60,7 @@ export interface AudioEngineState {
   crossfadeSeconds: number;
   eq: EqSettings;
   audioFx: AudioFxSettings;
+  isRampingFx: boolean;
   loopA: number | null;
   loopB: number | null;
   sleepMode: SleepMode;
@@ -77,7 +80,8 @@ export interface AudioEngineState {
   setCrossfadeSeconds: (sec: number) => void;
   setEq: (next: EqSettings) => void;
   setAudioFx: (next: AudioFxSettings) => void;
-  applyVibeMode: (mode: VibeMode) => void;
+  applyVibeMode: (mode: VibeMode, customTransitionMs?: number) => void;
+  trimMemory: () => void;
   setLoopPointA: (sec?: number) => void;
   setLoopPointB: (sec?: number) => void;
   clearLoop: () => void;
@@ -262,6 +266,8 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   const {
     prioritizeFullTracks = true,
     autoSkipErrors = true,
+    fxTransitionMs = 780,
+    ecoMode = false,
     onTrackStarted,
     onTrackEnded,
     onPrevRequest,
@@ -282,6 +288,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   const [crossfadeSeconds, setCrossfadeSeconds] = useState(options.crossfadeSeconds ?? 3);
   const [eq, setEqState] = useState<EqSettings>(DEFAULT_EQ);
   const [audioFx, setAudioFxState] = useState<AudioFxSettings>(DEFAULT_AUDIO_FX);
+  const [isRampingFx, setIsRampingFx] = useState(false);
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
   const [sleepMode, setSleepModeState] = useState<SleepMode>("off");
@@ -304,6 +311,10 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   const activeDeckRef = useRef<Deck | null>(null);
   const fadeRafRef = useRef<number | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
+  const fxRampRafRef = useRef<number | null>(null);
+  const currentReverbValRef = useRef(0);
+  const fxTransitionMsRef = useRef(fxTransitionMs);
+  const ecoModeRef = useRef(ecoMode);
   const endedFiredForRef = useRef<string | null>(null);
   const crossfadeTriggeredForRef = useRef<string | null>(null);
   const playSeqRef = useRef(0);
@@ -392,6 +403,8 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     }
   }, [playbackRate]);
   useEffect(() => { crossfadeRef.current = crossfadeSeconds; }, [crossfadeSeconds]);
+  useEffect(() => { fxTransitionMsRef.current = fxTransitionMs; }, [fxTransitionMs]);
+  useEffect(() => { ecoModeRef.current = ecoMode; }, [ecoMode]);
   useEffect(() => { prioritizeFullRef.current = prioritizeFullTracks; }, [prioritizeFullTracks]);
   useEffect(() => { autoSkipRef.current = autoSkipErrors; }, [autoSkipErrors]);
   useEffect(() => { sleepModeRef.current = sleepMode; }, [sleepMode]);
@@ -451,8 +464,10 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   // Синхронизируем Slowed+Reverb / Sped Up / Nightcore + preservesPitch
   useEffect(() => {
     audioFxRef.current = audioFx;
+    if (fxRampRafRef.current !== null) return; // плавный переход сам обновляет reverbWet/Dry
     const ctx = audioCtxRef.current;
     const wet = clamp(audioFx.reverb || 0, 0, 1);
+    currentReverbValRef.current = wet;
     const dryGain = 1 - wet * 0.25;
     const wetGain = wet * 0.65;
     if (ctx) {
@@ -683,6 +698,14 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     }
   }, []);
 
+  const stopFxRamp = () => {
+    if (fxRampRafRef.current !== null) {
+      cancelAnimationFrame(fxRampRafRef.current);
+      fxRampRafRef.current = null;
+    }
+    setIsRampingFx(false);
+  };
+
   const stopFade = () => {
     if (fadeRafRef.current !== null) {
       cancelAnimationFrame(fadeRafRef.current);
@@ -884,7 +907,8 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     if (track.source === "audius" || track.source === "jamendo") return;
     if (prewarmedRef.current.has(track.id)) return;
     prewarmedRef.current.add(track.id);
-    if (prewarmedRef.current.size > 24) {
+    const maxWarm = ecoModeRef.current ? 6 : 24;
+    if (prewarmedRef.current.size > maxWarm) {
       const first = prewarmedRef.current.values().next().value;
       if (first) {
         prewarmedRef.current.delete(first);
@@ -1202,8 +1226,20 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     [currentTrack, persistPlayerState]
   );
 
+  const applyReverbImmediate = (wetValue: number) => {
+    const wet = clamp(wetValue, 0, 1);
+    currentReverbValRef.current = wet;
+    const ctx = audioCtxRef.current;
+    if (ctx) {
+      const now = ctx.currentTime;
+      reverbDryRef.current?.gain.setTargetAtTime(1 - wet * 0.25, now, 0.018);
+      reverbWetRef.current?.gain.setTargetAtTime(wet * 0.65, now, 0.018);
+    }
+  };
+
   const setPlaybackRate = useCallback(
     (rate: number) => {
+      stopFxRamp();
       const clamped = clamp(rate, 0.5, 2);
       setPlaybackRateState(clamped);
       rateRef.current = clamped;
@@ -1221,8 +1257,10 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   }, []);
 
   const setAudioFx = useCallback((next: AudioFxSettings) => {
+    stopFxRamp();
     setAudioFxState(next);
     audioFxRef.current = next;
+    applyReverbImmediate(next.reverb);
     saveAudioFxSettings(next);
     if (activeDeckRef.current) {
       applyPlaybackRate(activeDeckRef.current.el, rateRef.current, !next.pitchLinked);
@@ -1230,25 +1268,100 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   }, []);
 
   const applyVibeMode = useCallback(
-    (mode: VibeMode) => {
+    (mode: VibeMode, customTransitionMs?: number) => {
       const vp = VIBE_PRESETS[mode];
       const nextFx: AudioFxSettings = {
         mode,
         pitchLinked: vp.pitchLinked,
         reverb: vp.reverb,
       };
+      const startRate = clamp(rateRef.current || 1, 0.5, 2);
+      const startReverb = clamp(currentReverbValRef.current || audioFxRef.current.reverb || 0, 0, 1);
+      const targetRate = vp.rate;
+      const targetReverb = vp.reverb;
+      const durMs = Math.max(0, Math.min(2000, customTransitionMs ?? fxTransitionMsRef.current));
+
+      if (fxRampRafRef.current !== null) {
+        cancelAnimationFrame(fxRampRafRef.current);
+        fxRampRafRef.current = null;
+      }
+
       setAudioFxState(nextFx);
       audioFxRef.current = nextFx;
       saveAudioFxSettings(nextFx);
-      setPlaybackRateState(vp.rate);
-      rateRef.current = vp.rate;
-      if (activeDeckRef.current) {
-        applyPlaybackRate(activeDeckRef.current.el, vp.rate, !vp.pitchLinked);
+      persistPlayerState(volumeRef.current, targetRate, currentTrack, true);
+
+      const isHidden = typeof document !== "undefined" && document.hidden;
+      const deltaSmall = Math.abs(targetRate - startRate) < 0.01 && Math.abs(targetReverb - startReverb) < 0.01;
+      if (durMs <= 16 || isHidden || deltaSmall || !activeDeckRef.current) {
+        setIsRampingFx(false);
+        setPlaybackRateState(targetRate);
+        rateRef.current = targetRate;
+        applyReverbImmediate(targetReverb);
+        if (activeDeckRef.current) {
+          applyPlaybackRate(activeDeckRef.current.el, targetRate, !vp.pitchLinked);
+        }
+        return;
       }
-      persistPlayerState(volumeRef.current, vp.rate, currentTrack, true);
+
+      setIsRampingFx(true);
+      const t0 = performance.now();
+      let lastUiUpdate = 0;
+
+      // Плавная S-кривая (cubic ease-out) для скорости, питча и реверба: Sped Up ↔ Обычная ↔ Slowed+
+      const step = (now: number) => {
+        if (typeof document !== "undefined" && document.hidden) {
+          rateRef.current = targetRate;
+          setPlaybackRateState(targetRate);
+          applyReverbImmediate(targetReverb);
+          if (activeDeckRef.current) {
+            applyPlaybackRate(activeDeckRef.current.el, targetRate, !vp.pitchLinked);
+          }
+          fxRampRafRef.current = null;
+          setIsRampingFx(false);
+          return;
+        }
+        const raw = clamp((now - t0) / durMs, 0, 1);
+        const ease = 1 - Math.pow(1 - raw, 3);
+        const curR = startRate + (targetRate - startRate) * ease;
+        const curRev = startReverb + (targetReverb - startReverb) * ease;
+        rateRef.current = curR;
+        applyReverbImmediate(curRev);
+        if (activeDeckRef.current) {
+          applyPlaybackRate(activeDeckRef.current.el, curR, !vp.pitchLinked);
+        }
+        if (now - lastUiUpdate > 38 || raw >= 1) {
+          lastUiUpdate = now;
+          setPlaybackRateState(Number(curR.toFixed(3)));
+        }
+        if (raw < 1) {
+          fxRampRafRef.current = requestAnimationFrame(step);
+        } else {
+          fxRampRafRef.current = null;
+          rateRef.current = targetRate;
+          setPlaybackRateState(targetRate);
+          setIsRampingFx(false);
+        }
+      };
+      fxRampRafRef.current = requestAnimationFrame(step);
     },
     [currentTrack, persistPlayerState]
   );
+
+  const trimMemory = useCallback(() => {
+    const keepId = currentTrack?.id;
+    for (const key of Array.from(prewarmCacheRef.current.keys())) {
+      if (key !== keepId) prewarmCacheRef.current.delete(key);
+    }
+    prewarmedRef.current.clear();
+    const active = activeDeckRef.current;
+    corsDecksRef.current?.forEach((d) => {
+      if (d !== active && d.el.paused) unloadDeck(d);
+    });
+    remoteDecksRef.current?.forEach((d) => {
+      if (d !== active && d.el.paused) unloadDeck(d);
+    });
+  }, [currentTrack?.id]);
 
   const setLoopPointA = useCallback((sec?: number) => {
     const val = typeof sec === "number" ? sec : getCurrentTime();
@@ -1340,6 +1453,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         window.clearTimeout(playerStateTimerRef.current);
       }
       stopFade();
+      stopFxRamp();
       corsDecksRef.current?.forEach((d) => unloadDeck(d));
       remoteDecksRef.current?.forEach((d) => unloadDeck(d));
       audioCtxRef.current?.close().catch(() => {});
@@ -1360,6 +1474,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     crossfadeSeconds,
     eq,
     audioFx,
+    isRampingFx,
     loopA,
     loopB,
     sleepMode,
@@ -1380,6 +1495,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     setEq,
     setAudioFx,
     applyVibeMode,
+    trimMemory,
     setLoopPointA,
     setLoopPointB,
     clearLoop,

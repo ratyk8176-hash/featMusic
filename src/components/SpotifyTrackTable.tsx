@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Heart,
   Pause,
@@ -72,6 +73,14 @@ export function SpotifyTrackTable({
   const [menuUpward, setMenuUpward] = useState(false);
   const [showPlaylistsSub, setShowPlaylistsSub] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const shouldVirtualize = tracks.length > 30;
+  const rowVirtualizer = useVirtualizer({
+    count: shouldVirtualize ? tracks.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 62,
+    overscan: 8,
+  });
 
   const openMenuAt = (idx: number, anchorEl: HTMLElement | null) => {
     if (anchorEl && typeof window !== "undefined") {
@@ -133,8 +142,40 @@ export function SpotifyTrackTable({
         <span className="text-right">{compact ? "Время" : "Действ."}</span>
       </div>
 
-      <div className="divide-y divide-[rgba(242,239,233,0.06)]">
-        {tracks.map((track, idx) => {
+      <div
+        ref={scrollRef}
+        className={
+          shouldVirtualize
+            ? "max-h-[68vh] overflow-y-auto overflow-x-hidden divide-y divide-[rgba(242,239,233,0.06)]"
+            : "divide-y divide-[rgba(242,239,233,0.06)]"
+        }
+      >
+        <div
+          style={
+            shouldVirtualize
+              ? { height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }
+              : undefined
+          }
+        >
+        {(shouldVirtualize
+          ? rowVirtualizer.getVirtualItems().map((vItem) => ({
+              track: tracks[vItem.index],
+              idx: vItem.index,
+              style: {
+                position: "absolute" as const,
+                top: 0,
+                left: 0,
+                width: "100%",
+                transform: `translateY(${vItem.start}px)`,
+                animationDelay: "0ms",
+              },
+            }))
+          : tracks.map((track, idx) => ({
+              track,
+              idx,
+              style: { animationDelay: `${Math.min(idx, 14) * 22}ms` },
+            }))
+        ).map(({ track, idx, style }) => {
           const isActive = currentTrackId === track.id;
           const isLiked = likedIds.has(track.id);
           const isFull = Boolean(track.isFullStream || track.source === "local");
@@ -148,7 +189,7 @@ export function SpotifyTrackTable({
                 e.preventDefault();
                 openMenuAt(idx, e.currentTarget);
               }}
-              style={{ animationDelay: `${Math.min(idx, 14) * 22}ms` }}
+              style={style}
               className={`track-row-enter group relative grid ${rowGridClass} items-center gap-3 px-3 sm:px-4 py-2.5 cursor-pointer transition-all duration-200 ${
                 isActive
                   ? "bg-gradient-to-r from-accent/[0.14] via-accent/[0.05] to-transparent"
@@ -158,7 +199,7 @@ export function SpotifyTrackTable({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-accent shadow-[0_0_10px_rgba(255,90,31,0.75)]"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-accent shadow-[0_0_10px_rgba(var(--tint-rgb),0.75)]"
                 />
               )}
               {/* Номер / анимированный индикатор */}
@@ -511,6 +552,7 @@ export function SpotifyTrackTable({
             </div>
           );
         })}
+        </div>
       </div>
     </div>
   );

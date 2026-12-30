@@ -151,6 +151,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   onlyFullTracks: false,
   crossfadeSeconds: 3,
   autoSkipErrors: false,
+  coverTheme: true,
+  coverThemeIntensity: "balanced",
+  fxTransitionMs: 780,
+  ecoMode: false,
+  compactUi: false,
 };
 
 export function loadSettings(): AppSettings {
@@ -159,6 +164,16 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(LS_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const intensity =
+      parsed.coverThemeIntensity === "soft" ||
+      parsed.coverThemeIntensity === "balanced" ||
+      parsed.coverThemeIntensity === "vivid"
+        ? parsed.coverThemeIntensity
+        : "balanced";
+    const fxMs =
+      typeof parsed.fxTransitionMs === "number" && Number.isFinite(parsed.fxTransitionMs)
+        ? Math.max(0, Math.min(2000, Math.round(parsed.fxTransitionMs)))
+        : 780;
     return {
       country: getCountryOption(parsed.country).code,
       prioritizeFullTracks:
@@ -170,6 +185,15 @@ export function loadSettings(): AppSettings {
           : 3,
       autoSkipErrors:
         typeof parsed.autoSkipErrors === "boolean" ? parsed.autoSkipErrors : false,
+      coverTheme: typeof parsed.coverTheme === "boolean" ? parsed.coverTheme : true,
+      coverThemeIntensity: intensity,
+      fxTransitionMs: fxMs,
+      ecoMode: Boolean(parsed.ecoMode),
+      compactUi: Boolean(parsed.compactUi),
+      lockedAccentHex:
+        typeof parsed.lockedAccentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.lockedAccentHex)
+          ? parsed.lockedAccentHex
+          : undefined,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -491,6 +515,12 @@ export async function importLibraryBackup(backup: Partial<LibraryBackup>): Promi
 
   if (backup.settings && typeof backup.settings === "object") {
     const s = backup.settings;
+    const intensity =
+      s.coverThemeIntensity === "soft" ||
+      s.coverThemeIntensity === "balanced" ||
+      s.coverThemeIntensity === "vivid"
+        ? s.coverThemeIntensity
+        : DEFAULT_SETTINGS.coverThemeIntensity;
     saveSettings({
       country: getCountryOption(s.country).code,
       prioritizeFullTracks:
@@ -506,6 +536,18 @@ export async function importLibraryBackup(backup: Partial<LibraryBackup>): Promi
         typeof s.autoSkipErrors === "boolean"
           ? s.autoSkipErrors
           : DEFAULT_SETTINGS.autoSkipErrors,
+      coverTheme: typeof s.coverTheme === "boolean" ? s.coverTheme : DEFAULT_SETTINGS.coverTheme,
+      coverThemeIntensity: intensity,
+      fxTransitionMs:
+        typeof s.fxTransitionMs === "number" && Number.isFinite(s.fxTransitionMs)
+          ? Math.max(0, Math.min(2000, Math.round(s.fxTransitionMs)))
+          : DEFAULT_SETTINGS.fxTransitionMs,
+      ecoMode: typeof s.ecoMode === "boolean" ? s.ecoMode : DEFAULT_SETTINGS.ecoMode,
+      compactUi: typeof s.compactUi === "boolean" ? s.compactUi : DEFAULT_SETTINGS.compactUi,
+      lockedAccentHex:
+        typeof s.lockedAccentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(s.lockedAccentHex)
+          ? s.lockedAccentHex
+          : undefined,
     });
   }
   if (

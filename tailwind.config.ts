@@ -14,7 +14,7 @@ const config: Config = {
         "surface-elevated": "#22221E",
         ink: "#F2EFE9",
         "ink-muted": "#8A867E",
-        accent: "#FF5A1F",
+        accent: "rgb(var(--accent-rgb) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-space-grotesk)", "var(--font-inter)", "system-ui", "sans-serif"],
