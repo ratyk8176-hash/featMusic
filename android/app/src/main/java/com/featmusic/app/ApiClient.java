@@ -688,6 +688,11 @@ public final class ApiClient {
         String np = norm(expanded);
         String corePhrase = (!modList.isEmpty() && coreList.size() >= 2) ? String.join(" ", coreList) : "";
         double score = 0;
+        boolean exactArt = false;
+        for (String p : na.split("\\s*(?:,|&)\\s*")) {
+            if (p.equals(nq) || p.equals(np)) { exactArt = true; break; }
+        }
+        if (exactArt) score += t.optInt("rawRank", 0) >= 120000 ? 3.2 : 2.1;
         if (nt.equals(nq) || nt.equals(np)) score += 3.0;
         else if (!corePhrase.isEmpty() && (nt.equals(corePhrase) || nt.startsWith(corePhrase + " ") || nt.startsWith(corePhrase + "("))) score += 2.6;
         else if (nt.startsWith(nq) && nq.length() >= 3) score += 1.1;

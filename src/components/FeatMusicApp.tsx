@@ -536,6 +536,7 @@ export function FeatMusicApp() {
         if (onlyFull) params.set("full", "1");
 
         const res = await fetch(`/api/search?${params.toString()}`, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as SearchResponse;
         if (seq !== searchSeqRef.current || ctrl.signal.aborted) return;
 
@@ -2610,7 +2611,7 @@ export function FeatMusicApp() {
                                 </div>
                               )}
                             </div>
-                            <div>
+                            <div className="pr-14 min-w-0">
                               <div className="text-[22px] font-semibold text-ink truncate">
                                 {searchData.topResult.item.title}
                               </div>

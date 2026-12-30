@@ -170,13 +170,20 @@ function scoreTrackForQuery(
     score += 1.45;
   }
   const corePhrase = coreTokens.join(" ");
+  const exactArtistMatch = splitArtistNames(track.artist).some(
+    (a) => normalizeText(a) === normQuery || normalizeText(a) === normPrimary
+  );
+  if (exactArtistMatch) {
+    // Точное совпадение артиста («macan» -> MACAN, а не «BakaPrase — Macan»!)
+    score += hasRealRank ? 3.2 : 2.1;
+  }
   if (normTitle === normQuery || normTitle === normPrimary) {
     // Если запрос был RU→EN алиасом артиста («мэдкид» -> «madk1d», «фортуна» -> «fortuna 812»),
     // не даём одноимённой песне постороннего артиста (Cano — Фортуна) обогнать хиты самого артиста!
     if (isAliasQuery && !matchesAliasArtist) {
       score += 0.45;
     } else {
-      // Точное совпадение названия («say no mo» == «say no mo») ВСЕГДА выше «say no more»!
+      // Точное совпадение названия («COPS ATTACK», «say no mo») ВСЕГДА выше ремиксов/Slowed!
       score += hasRealRank ? 3.0 : isMz ? 2.85 : 2.35;
     }
   } else if (
@@ -505,36 +512,54 @@ export class CompositeAudioProvider implements AudioProvider {
     );
 
     if (exactArtist && tracks.length > 0) {
+      const topTrackByExact = splitArtistNames(tracks[0].artist).some(
+        (a) => normalizeText(a) === normalizeText(exactArtist.name)
+      );
       const topTrackExact = normalizeText(tracks[0].title) === normPrimary;
-      topResult = topTrackExact
-        ? { kind: "track", item: tracks[0] }
-        : { kind: "artist", item: exactArtist };
+      topResult =
+        topTrackExact && topTrackByExact
+          ? { kind: "track", item: tracks[0] }
+          : { kind: "artist", item: exactArtist };
     } else if (tracks.length > 0) {
       topResult = { kind: "track", item: tracks[0] };
     } else if (artists.length > 0) {
       topResult = { kind: "artist", item: artists[0] };
     }
 
-    // Берём до 10 лучших совпадений по запросу (чтобы все популярные версии вроде «её ноги» были видны!),
-    // а остальную ленту наполняем популярными похожими треками по #1!
+    // Берём до 10 лучших совпадений по запросу; обложки/artistId добираем не более чем для 3 уникальных артистов
+    // с жёстким лимитом 900мс, чтобы поиск всегда отвечал быстро!
     const topTracksRaw = tracks.slice(0, 10);
-    // Для треков без обложки (напр. mz_ с muzofond: Kizaru — Say No Mo, Урал Гайсин — say no mo)
-    // подтягиваем фото артиста и artistId из закешированного Deezer searchArtists
-    const topTracks = await Promise.all(
-      topTracksRaw.map(async (t) => {
-        if (t.coverUrl && t.artistId) return t;
-        const lead = t.artist.split(",")[0].split("&")[0].trim();
-        if (!lead || lead === "Unknown Artist") return t;
-        const found = await this.deezer.searchArtists(lead, 1);
-        const match = found[0];
-        if (!match) return t;
-        return {
-          ...t,
-          coverUrl: t.coverUrl || match.pictureUrl,
-          artistId: t.artistId || match.id,
-        };
-      })
-    );
+    const missingLeads = Array.from(
+      new Set(
+        topTracksRaw
+          .filter((t) => !t.coverUrl || !t.artistId)
+          .map((t) => t.artist.split(",")[0].split("&")[0].trim())
+          .filter((lead) => lead && lead !== "Unknown Artist")
+      )
+    ).slice(0, 3);
+    const leadMap = new Map<string, ArtistSummary>();
+    if (missingLeads.length > 0) {
+      await Promise.race([
+        Promise.allSettled(
+          missingLeads.map(async (lead) => {
+            const found = await this.deezer.searchArtists(lead, 1);
+            if (found[0]) leadMap.set(lead.toLowerCase(), found[0]);
+          })
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 900)),
+      ]);
+    }
+    const topTracks = topTracksRaw.map((t) => {
+      if (t.coverUrl && t.artistId) return t;
+      const lead = t.artist.split(",")[0].split("&")[0].trim().toLowerCase();
+      const match = leadMap.get(lead);
+      if (!match) return t;
+      return {
+        ...t,
+        coverUrl: t.coverUrl || match.pictureUrl,
+        artistId: t.artistId || match.id,
+      };
+    });
     const seedTrack = topTracks[0] || null;
     let similarTracks: Track[] = [];
     let similarSeed: SearchResponse["similarSeed"] = null;

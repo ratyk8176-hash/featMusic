@@ -1,4 +1,4 @@
-const CACHE_NAME = "featmusic-shell-v11";
+const CACHE_NAME = "featmusic-shell-v12";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -36,10 +36,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Для HTML-навигации — сначала сеть, при офлайне отдаём кеш
+  // Для HTML-навигации — ВСЕГДА свежая сеть без HTTP-кеша (чтобы WebView2 не ловил удалённые чанки после rebuild!)
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-store" })
         .then((response) => {
           if (response.ok) {
             const clone = response.clone();

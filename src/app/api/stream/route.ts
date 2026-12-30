@@ -445,9 +445,17 @@ export async function GET(req: NextRequest) {
     headers.set("X-FeatMusic-Source", resolved.kind);
 
     const contentLength = upstream.headers.get("content-length");
-    if (contentLength) headers.set("Content-Length", contentLength);
     const contentRange = upstream.headers.get("content-range");
     if (contentRange) headers.set("Content-Range", contentRange);
+    if (contentLength) {
+      headers.set("Content-Length", contentLength);
+    } else if (contentRange) {
+      const m = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+      if (m) {
+        const len = Number(m[2]) - Number(m[1]) + 1;
+        if (Number.isFinite(len) && len > 0) headers.set("Content-Length", String(len));
+      }
+    }
 
     if (mode === "download") {
       const ext = resolved.mimeType.includes("webm") ? "webm" : resolved.mimeType.includes("mp4") ? "m4a" : "mp3";
