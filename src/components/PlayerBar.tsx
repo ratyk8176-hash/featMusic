@@ -118,15 +118,31 @@ export function PlayerBar({
   onSearchArtist,
 }: PlayerBarProps) {
   const [likeBurstKey, setLikeBurstKey] = useState(0);
+  const [showRemaining, setShowRemaining] = useState(false);
+  const [hoverSeek, setHoverSeek] = useState<{ pct: number; sec: number } | null>(null);
   const safeDuration = duration > 0 ? duration : track?.duration || 0;
   const progressPct = safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;
   const volDisplay = muted ? 0 : volume;
+  const remainingSec = Math.max(0, safeDuration - currentTime);
 
   const handleTopBarSeek = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!track || safeDuration <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     onSeek(ratio * safeDuration);
+  };
+
+  const handleTopBarMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!track || safeDuration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setHoverSeek({ pct: ratio * 100, sec: ratio * safeDuration });
+  };
+
+  const handleVolumeWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.04 : -0.04;
+    onVolumeChange(Math.max(0, Math.min(1, Number((volume + step).toFixed(2)))));
   };
 
   return (
@@ -153,12 +169,22 @@ export function PlayerBar({
         </div>
       )}
 
-      {/* Кликабельная полоса прогресса сверху с тёплым свечением и бегунком при наведении */}
+      {/* Кликабельная полоса прогресса сверху с hover-предпросмотром времени и бегунком */}
       <div
         onClick={handleTopBarSeek}
+        onMouseMove={handleTopBarMove}
+        onMouseLeave={() => setHoverSeek(null)}
         className="group absolute -top-[5px] left-0 right-0 z-10 h-[10px] cursor-pointer flex items-center"
         title="Перемотка"
       >
+        {hoverSeek && (
+          <div
+            className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-sm bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] tabular-mono text-ink hairline-box shadow-[0_6px_16px_rgba(0,0,0,0.65)]"
+            style={{ left: `clamp(24px, ${hoverSeek.pct}%, calc(100% - 24px))` }}
+          >
+            {formatTime(hoverSeek.sec)}
+          </div>
+        )}
         <div className="relative h-[2px] w-full bg-ink/[0.06] group-hover:h-[4px] transition-all">
           <div
             className={`relative h-full bg-accent transition-[width] duration-150 ease-linear ${
@@ -332,7 +358,7 @@ export function PlayerBar({
               disabled={!track}
               className={`flex h-10 w-10 items-center justify-center rounded-full transition-all disabled:opacity-30 ${
                 isPlaying
-                  ? "bg-accent text-ink shadow-[0_0_22px_-4px_rgba(255,90,31,0.75)] hover:brightness-110"
+                  ? "bg-accent text-ink shadow-[0_0_22px_-4px_rgba(var(--tint-rgb),0.75)] hover:brightness-110"
                   : "bg-ink text-bg hover:bg-accent hover:text-ink"
               }`}
               title="Play / Pause (Space)"
@@ -389,14 +415,19 @@ export function PlayerBar({
               onChange={(e) => onSeek(Number(e.target.value))}
               style={{
                 ["--fill" as string]: `${progressPct}%`,
-                ["--thumb-color" as string]: "#FF5A1F",
+                ["--thumb-color" as string]: "var(--accent)",
               }}
               className="braun-mini"
               aria-label="Позиция"
             />
-            <span className="w-9 font-mono text-[10px] tabular-mono text-ink-muted">
-              {formatTime(safeDuration)}
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowRemaining((v) => !v)}
+              className="w-10 text-left font-mono text-[10px] tabular-mono text-ink-muted hover:text-ink transition-colors"
+              title="Нажми, чтобы переключить оставшееся / общее время"
+            >
+              {showRemaining && safeDuration > 0 ? `-${formatTime(remainingSec)}` : formatTime(safeDuration)}
+            </button>
           </div>
         </div>
 
@@ -466,7 +497,11 @@ export function PlayerBar({
             <ListMusic className="h-3.5 w-3.5" />
           </button>
 
-          <div className="flex w-[104px] items-center gap-1.5 ml-1">
+          <div
+            className="flex w-[104px] items-center gap-1.5 ml-1"
+            onWheel={handleVolumeWheel}
+            title="Громкость (колесо мыши ±4%)"
+          >
             <button
               type="button"
               onClick={onToggleMute}

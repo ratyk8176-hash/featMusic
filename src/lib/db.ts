@@ -212,6 +212,7 @@ export const EQ_PRESETS: Record<
   { label: string; preamp: number; gains: EqSettings["gains"] }
 > = {
   flat: { label: "Ровный", preamp: 0, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  hardtekk: { label: "Hardtekk / Bass", preamp: -3.5, gains: [10, 9, 5.5, 1, -1.5, 0, 1.5, 3, 4, 2.5] },
   bass: { label: "Бас+", preamp: -2, gains: [8, 7, 5, 2, 0, 0, 0.5, 1, 1.5, 1] },
   harman: { label: "Harman Hi-Fi", preamp: -1.5, gains: [4.5, 4, 2, 0, -0.5, 0, 1.5, 3, 2, 1.5] },
   hiphop: { label: "Хип-хоп / 808", preamp: -2, gains: [7.5, 6.5, 3.5, 0.5, -1, -0.5, 1, 2.5, 3, 2] },

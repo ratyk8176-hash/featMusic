@@ -37,7 +37,7 @@ import type {
   SearchResponse,
   Track,
 } from "@/lib/types";
-import { GENRES, getCountryOption } from "@/lib/countries";
+import { GENRES, HARDTEKK_CHIPS, QUICK_SEARCH_TAGS, getCountryOption } from "@/lib/countries";
 import { getCoverObjectUrl } from "@/lib/audio/providers/local";
 import { saveTrackOffline } from "@/lib/audio/offline";
 import {
@@ -195,7 +195,21 @@ export function FeatMusicApp() {
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOnline(navigator.onLine);
+    const goOn = () => setIsOnline(true);
+    const goOff = () => setIsOnline(false);
+    window.addEventListener("online", goOn);
+    window.addEventListener("offline", goOff);
+    return () => {
+      window.removeEventListener("online", goOn);
+      window.removeEventListener("offline", goOff);
+    };
+  }, []);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -1040,6 +1054,24 @@ export function FeatMusicApp() {
     showToast("Очередь очищена");
   }, [showToast]);
 
+  const handleShuffleQueue = useCallback(() => {
+    setQueue((prev) => {
+      if (prev.length < 3) return prev;
+      const curId = currentTrackIdRef.current;
+      const curIdx = prev.findIndex((t) => t.id === curId);
+      const head = curIdx >= 0 ? [prev[curIdx]] : [];
+      const rest = curIdx >= 0 ? [...prev.slice(0, curIdx), ...prev.slice(curIdx + 1)] : [...prev];
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = rest[i];
+        rest[i] = rest[j];
+        rest[j] = tmp;
+      }
+      return [...head, ...rest];
+    });
+    showToast("Очередь перемешана");
+  }, [showToast]);
+
   const handleSearchArtist = useCallback(
     (artistName: string) => {
       const clean = artistName.trim();
@@ -1514,7 +1546,17 @@ export function FeatMusicApp() {
       if (engine.currentTrack) void handleToggleLike(engine.currentTrack);
     },
     onToggleLyrics: () => setRightPanel((p) => (p === "lyrics" ? null : "lyrics")),
+    onToggleQueue: () => setRightPanel((p) => (p === "queue" ? null : "queue")),
     onToggleShuffle: () => setShuffle((s) => !s),
+    onSpeedBy: (delta) => {
+      const next = Math.max(0.6, Math.min(1.6, Number((engine.playbackRate + delta).toFixed(2))));
+      engine.setPlaybackRate(next);
+      showToast(`Скорость: ${next.toFixed(2)}x`);
+    },
+    onResetSpeed: () => {
+      engine.applyVibeMode("normal");
+      showToast("Скорость: 1.00x (обычная)");
+    },
     onFocusSearch: () => {
       setNowPlayingOpen(false);
       setShortcutsOpen(false);
@@ -1706,6 +1748,15 @@ export function FeatMusicApp() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!isOnline && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-accent hairline-box border-accent/40"
+                title="Нет соединения с интернетом — доступны локальные файлы и кеш"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                Offline
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
@@ -1786,7 +1837,7 @@ export function FeatMusicApp() {
                         whileHover={{ scale: 1.03, y: -1 }}
                         whileTap={{ scale: 0.96 }}
                         onClick={() => playFromList(homeFeed.chart[0], homeFeed.chart)}
-                        className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[13px] font-semibold text-ink shadow-[0_12px_28px_-8px_rgba(255,90,31,0.72)] hover:brightness-110 transition-all"
+                        className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[13px] font-semibold text-ink shadow-[0_12px_28px_-8px_rgba(var(--tint-rgb),0.72)] hover:brightness-110 transition-all"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                         Включить топ-чарт
@@ -1915,7 +1966,7 @@ export function FeatMusicApp() {
                             );
                           }
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-ink shadow-[0_6px_18px_-4px_rgba(255,90,31,0.75)]"
+                        className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-ink shadow-[0_6px_18px_-4px_rgba(var(--tint-rgb),0.75)]"
                         aria-label={spotlightIsCurrent && engine.isPlaying ? "Пауза" : "Играть"}
                       >
                         {spotlightIsCurrent && engine.isPlaying ? (
@@ -2182,6 +2233,53 @@ export function FeatMusicApp() {
                 </span>
               </div>
 
+              {/* Быстрая подборка Hardtekk / Bass */}
+              <div className="rounded-xl bg-surface/85 p-4 sm:p-5 hairline-box space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">
+                      Hardtekk · Bass Boost · Jumpstyle
+                    </div>
+                    <h2 className="mt-0.5 text-[18px] font-semibold tracking-[-0.02em] text-ink">
+                      Навалить басс — популярные подборки
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engine.setEq({
+                        ...engine.eq,
+                        preset: "hardtekk",
+                        bypass: false,
+                        gains: [10, 9, 5.5, 1, -1.5, 0, 1.5, 3, 4, 2.5],
+                        preamp: -3.5,
+                      });
+                      showToast("Эквалайзер: Hardtekk / Bass (+10 dB саб-бас)");
+                    }}
+                    className="rounded-sm bg-accent/15 border border-accent/45 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.06em] text-accent hover:bg-accent hover:text-ink transition-colors"
+                  >
+                    EQ: Hardtekk Bass
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {HARDTEKK_CHIPS.map((chip) => (
+                    <button
+                      key={chip.query}
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery(chip.query);
+                        setSearchTab("all");
+                        setRecentSearches(pushRecentSearch(chip.query));
+                        navigate({ type: "search" });
+                      }}
+                      className="rounded-full bg-bg px-3.5 py-1.5 text-[12.5px] text-ink hairline-box hover:border-accent/55 hover:text-accent transition-colors"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {GENRES.map((genre, idx) => (
                   <motion.button
@@ -2352,6 +2450,28 @@ export function FeatMusicApp() {
                       </div>
                     </div>
                   )}
+
+                  <div className="space-y-2.5">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                      Популярные запросы
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {QUICK_SEARCH_TAGS.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery(tag);
+                            setSearchTab("all");
+                            setRecentSearches(pushRecentSearch(tag));
+                          }}
+                          className="rounded-full bg-surface px-3.5 py-1.5 text-[12.5px] text-ink hairline-box hover:border-accent/55 hover:text-accent transition-colors"
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -2906,6 +3026,7 @@ export function FeatMusicApp() {
             onSkipCurrent={() => playNext(false)}
             onRemoveTrack={handleRemoveFromQueue}
             onMoveTrack={handleMoveInQueue}
+            onShuffleQueue={handleShuffleQueue}
             onClearQueue={handleClearQueue}
             onSaveAsPlaylist={() => void handleSaveQueueAsPlaylist()}
             onOpenArtist={(aid) => {
@@ -2975,6 +3096,7 @@ export function FeatMusicApp() {
         onPlayQueueTrack={(t) => playFromList(t, queue)}
         onRemoveQueueTrack={handleRemoveFromQueue}
         onMoveQueueTrack={handleMoveInQueue}
+        onShuffleQueue={handleShuffleQueue}
         onClearQueue={handleClearQueue}
         onSaveQueueAsPlaylist={() => void handleSaveQueueAsPlaylist()}
         onOpenArtist={openArtist}

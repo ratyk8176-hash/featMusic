@@ -83,7 +83,7 @@ export function Sidebar({
         transition={{ type: "spring", stiffness: 380, damping: 32 }}
         className="absolute inset-0 rounded-md bg-gradient-to-r from-accent/[0.18] via-surface-elevated to-surface-elevated hairline-box border-accent/25"
       >
-        <span className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full bg-accent shadow-[0_0_10px_rgba(255,90,31,0.75)]" />
+        <span className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full bg-accent shadow-[0_0_10px_rgba(var(--tint-rgb),0.75)]" />
       </motion.span>
     );
 

@@ -23,6 +23,9 @@ import { normalizeText, trackFingerprint } from "../utils";
 const DERIVATIVE_REGEX =
   /(?<![\p{L}\p{N}])(?:slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|lofi version|acoustic version|remix|flip|mashup|snippet|bootleg|type beat|bass boosted|сниппет|ремикс|минус|караоке|кавер|замедл\p{L}*|ускорен\p{L}*|бассбуст|тайп бит)(?![\p{L}\p{N}])/iu;
 
+const QUERY_STYLE_ALLOW_REGEX =
+  /(?<![\p{L}\p{N}])(?:hardtekk|hardtrekk|hardstyle|jumpstyle|bass|boosted|phonk|remix|slowed|reverb|sped up|speed up|nightcore|edit|mix|хардтек\p{L}*|хардтрек\p{L}*|басс\p{L}*|джампстайл|ремикс|замедл\p{L}*|ускорен\p{L}*)(?![\p{L}\p{N}])/iu;
+
 const RU_SCENE_LATIN = new Set([
   "madk1d",
   "villian",
@@ -147,7 +150,9 @@ function scoreTrackForQuery(
   rawQuery: string,
   primaryQuery: string,
   expandedTokens: string[],
-  queryAsksDerivative: boolean
+  queryAsksDerivative: boolean,
+  coreTokens: string[] = [],
+  styleModifiers: string[] = []
 ): number {
   const normQuery = normalizeText(rawQuery);
   const normPrimary = normalizeText(primaryQuery);
@@ -164,6 +169,7 @@ function scoreTrackForQuery(
   if (matchesAliasArtist) {
     score += 1.45;
   }
+  const corePhrase = coreTokens.join(" ");
   if (normTitle === normQuery || normTitle === normPrimary) {
     // Если запрос был RU→EN алиасом артиста («мэдкид» -> «madk1d», «фортуна» -> «fortuna 812»),
     // не даём одноимённой песне постороннего артиста (Cano — Фортуна) обогнать хиты самого артиста!
@@ -173,6 +179,15 @@ function scoreTrackForQuery(
       // Точное совпадение названия («say no mo» == «say no mo») ВСЕГДА выше «say no more»!
       score += hasRealRank ? 3.0 : isMz ? 2.85 : 2.35;
     }
+  } else if (
+    styleModifiers.length >= 1 &&
+    coreTokens.length >= 2 &&
+    (normTitle === corePhrase ||
+      normTitle.startsWith(`${corePhrase} `) ||
+      normTitle.startsWith(`${corePhrase}(`))
+  ) {
+    // «sorry jack hardtekk» -> точно ставим «Sorry Jack» и «Sorry Jack (Bass Boosted)» выше «Outkast — Ms. Jackson»!
+    score += hasRealRank ? 2.65 : isMz ? 2.55 : 2.2;
   } else if (normTitle.startsWith(normQuery) && normQuery.length >= 3) {
     const isExactWordPrefix = normTitle.startsWith(`${normQuery} `) || normTitle.startsWith(`${normQuery}(`);
     score += isExactWordPrefix ? (hasRealRank ? 1.25 : 0.72) : 0.0;
@@ -188,6 +203,27 @@ function scoreTrackForQuery(
   // Токены с учётом RU→EN алиасов + нечёткого совпадения/стемминга («люблю обнимать» -> «Любить Обнимать»)
   const titleWords = normTitle.split(" ").filter(Boolean);
   const artistWords = normArtist.split(" ").filter(Boolean);
+
+  // Строгая проверка ядра для запросов «название + жанр/стиль» («sorry jack hardtekk»):
+  // если пропущено хотя бы одно слово ядра (напр. «sorry» или «jack» в Ms. Jackson) — жёсткий штраф!
+  if (styleModifiers.length >= 1 && coreTokens.length >= 2) {
+    let coreHits = 0;
+    for (const ct of coreTokens) {
+      const th = fuzzyTokenHit(ct, normTitle, titleWords);
+      const ah = fuzzyTokenHit(ct, normArtist, artistWords);
+      if (th !== "none" || ah !== "none") coreHits++;
+    }
+    if (coreHits < coreTokens.length) {
+      score -= 4.5 * (coreTokens.length - coreHits);
+    } else {
+      score += 1.6;
+      const hasStyleTag =
+        styleModifiers.some((m) => normTitle.includes(m) || normArtist.includes(m)) ||
+        /(?:bass boosted|hardtekk|hardstyle|jumpstyle|remix|edit|phonk|slowed|sped up)/i.test(track.title);
+      if (hasStyleTag) score += 1.15;
+    }
+  }
+
   if (expandedTokens.length > 0) {
     let matchedWeight = 0;
     let exactMatched = 0;
@@ -261,8 +297,13 @@ export class CompositeAudioProvider implements AudioProvider {
   async searchTracks(query: string, options?: SearchOptions): Promise<Track[]> {
     const limit = options?.limit ?? 24;
     const country = options?.country || "RU";
-    const { primary, variants, expandedTokens } = expandSearchQueries(query);
-    const queryAsksDerivative = DERIVATIVE_REGEX.test(query);
+    const { primary, variants, expandedTokens, coreTokens, styleModifiers } = expandSearchQueries(query);
+    const queryAsksDerivative = DERIVATIVE_REGEX.test(query) || QUERY_STYLE_ALLOW_REGEX.test(query);
+    const needsBassMirrors =
+      country === "RU" ||
+      country === "KZ" ||
+      country === "UA" ||
+      /(?:hardtekk|hardstyle|jumpstyle|cops attack|sorry jack|bass boosted|o my god)/i.test(primary);
 
     const jobs: Array<Promise<Track[]>> = [];
 
@@ -275,10 +316,14 @@ export class CompositeAudioProvider implements AudioProvider {
       if (primary !== query.trim()) {
         jobs.push(this.itunes.searchTracks(query.trim(), { limit: 6, country }));
       }
-      // Для RU/KZ/UA подключаем быстрый muzofond + eu.hitmotop + Yandex Music (морфология/опечатки + вирусные хиты)
-      if (country === "RU" || country === "KZ" || country === "UA") {
-        jobs.push(searchMuzofondTracks(primary, 8));
-        jobs.push(searchHitmoTracks(primary, 6));
+      // Для RU/KZ/UA или hardtekk/bass/вирусных запросов подключаем быстрый muzofond + eu.hitmotop + Yandex Music
+      if (needsBassMirrors) {
+        jobs.push(searchMuzofondTracks(primary, 8, queryAsksDerivative));
+        jobs.push(searchHitmoTracks(primary, 8, queryAsksDerivative));
+        if (styleModifiers.length >= 1 && coreTokens.length >= 2) {
+          jobs.push(searchHitmoTracks(coreTokens.join(" "), 8, queryAsksDerivative));
+          jobs.push(searchMuzofondTracks(coreTokens.join(" "), 6, queryAsksDerivative));
+        }
         jobs.push(yandexChartProvider.searchTracks(primary, 14));
         if (primary !== query.trim()) {
           jobs.push(yandexChartProvider.searchTracks(query.trim(), 8));
@@ -312,9 +357,17 @@ export class CompositeAudioProvider implements AudioProvider {
     const ranked = filtered
       .map((track) => ({
         track,
-        score: scoreTrackForQuery(track, query, primary, expandedTokens, queryAsksDerivative),
+        score: scoreTrackForQuery(
+          track,
+          query,
+          primary,
+          expandedTokens,
+          queryAsksDerivative,
+          coreTokens,
+          styleModifiers
+        ),
       }))
-      .filter((entry) => entry.score > -5)
+      .filter((entry) => entry.score > -2.5)
       .sort((a, b) => b.score - a.score)
       .map((entry) => entry.track);
 

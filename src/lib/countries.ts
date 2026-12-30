@@ -96,6 +96,8 @@ export interface GenreItem {
 }
 
 export const GENRES: GenreItem[] = [
+  { id: "hardtekk", label: "Hardtekk / Bass", query: "hardtekk", accent: "#9E3524" },
+  { id: "jumpstyle", label: "Jumpstyle", query: "jumpstyle", accent: "#5E547A" },
   { id: "hiphop", label: "Хип-хоп", query: "hip hop rap", accent: "#C4622D" },
   { id: "pop", label: "Поп", query: "pop hits", accent: "#8C6B53" },
   { id: "electronic", label: "Электроника", query: "electronic house", accent: "#4E6E62" },
@@ -104,4 +106,26 @@ export const GENRES: GenreItem[] = [
   { id: "jazz", label: "Джаз", query: "jazz instrumental", accent: "#8A7444" },
   { id: "lofi", label: "Лоу-фай", query: "lofi beats instrumental", accent: "#586058" },
   { id: "classical", label: "Классика", query: "classical piano", accent: "#6C605C" },
+];
+
+export const HARDTEKK_CHIPS: Array<{ label: string; query: string }> = [
+  { label: "COPS ATTACK — Грибы", query: "Грибы COPS ATTACK" },
+  { label: "Sorry Jack Hardtekk", query: "sorry jack hardtekk" },
+  { label: "COPS ATTACK — H2HELL", query: "H2HELL COPS ATTACK" },
+  { label: "O my god (Hardtekk)", query: "Shluzov O my god hardtekk" },
+  { label: "BASSTEKK", query: "BASSTEKK hardtekk" },
+  { label: "STARSHIPS HARDTEKK", query: "STARSHIPS HARDTEKK" },
+  { label: "HEAVENLY JUMPSTYLE", query: "HEAVENLY JUMPSTYLE" },
+  { label: "HARDTEKK MASSACRE", query: "HARDTEKK MASSACRE" },
+];
+
+export const QUICK_SEARCH_TAGS: string[] = [
+  "Hardtekk",
+  "COPS ATTACK",
+  "Sorry Jack",
+  "O my god hardtekk",
+  "её ноги",
+  "порезы на руках",
+  "say no mo",
+  "jumpstyle",
 ];

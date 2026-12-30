@@ -181,8 +181,8 @@ function EqCurveSvg({
       <svg viewBox="0 0 500 90" className="h-[84px] w-full" preserveAspectRatio="none">
         <defs>
           <linearGradient id="eqCurveFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={bypassed ? "#8A867E" : "#FF5A1F"} stopOpacity={bypassed ? "0.14" : "0.28"} />
-            <stop offset="100%" stopColor={bypassed ? "#8A867E" : "#FF5A1F"} stopOpacity="0.02" />
+            <stop offset="0%" stopColor={bypassed ? "#8A867E" : "var(--accent)"} stopOpacity={bypassed ? "0.14" : "0.28"} />
+            <stop offset="100%" stopColor={bypassed ? "#8A867E" : "var(--accent)"} stopOpacity="0.02" />
           </linearGradient>
         </defs>
         <line x1="0" y1="10" x2="500" y2="10" stroke="rgba(242,239,233,0.06)" strokeWidth="1" />
@@ -203,7 +203,7 @@ function EqCurveSvg({
         <path
           d={linePath}
           fill="none"
-          stroke={bypassed ? "rgba(138,134,126,0.55)" : "#FF5A1F"}
+          stroke={bypassed ? "rgba(138,134,126,0.55)" : "var(--accent)"}
           strokeWidth="2"
           strokeLinejoin="round"
           strokeDasharray={bypassed ? "5 4" : undefined}
@@ -585,7 +585,7 @@ export function EqualizerPanel({
                   onChange={(e) => onChange({ ...eq, preamp: Number(e.target.value) })}
                   style={{
                     ["--fill" as string]: `${Math.round((((autoPreamp ? effectivePreamp : eq.preamp) + 12) / 24) * 100)}%`,
-                    ["--thumb-color" as string]: autoPreamp ? "#FF5A1F" : "#F2EFE9",
+                    ["--thumb-color" as string]: autoPreamp ? "var(--accent)" : "#F2EFE9",
                   }}
                   className="braun-mini flex-1 disabled:opacity-70"
                   aria-label="Предусиление (Preamp)"
@@ -613,7 +613,7 @@ export function EqualizerPanel({
                   onChange={(e) => onChange({ ...eq, stereoWidth: Number(e.target.value) })}
                   style={{
                     ["--fill" as string]: `${Math.round((stereoWidth / 2) * 100)}%`,
-                    ["--thumb-color" as string]: Math.abs(stereoWidth - 1) > 0.03 ? "#FF5A1F" : "#F2EFE9",
+                    ["--thumb-color" as string]: Math.abs(stereoWidth - 1) > 0.03 ? "var(--accent)" : "#F2EFE9",
                   }}
                   className="braun-mini flex-1"
                   aria-label="Ширина стереобазы"
@@ -650,7 +650,7 @@ export function EqualizerPanel({
                           style={{
                             width: 116,
                             ["--fill" as string]: `${Math.round(((val + 15) / 30) * 100)}%`,
-                            ["--thumb-color" as string]: bypassed ? "#8A867E" : "#FF5A1F",
+                            ["--thumb-color" as string]: bypassed ? "#8A867E" : "var(--accent)",
                           }}
                           aria-label={`${band.label} Hz`}
                         />
@@ -661,7 +661,7 @@ export function EqualizerPanel({
                 })}
               </div>
 
-              <p className="text-[10px] text-ink-muted/75 text-center">
+              <p className="text-[10px] text-ink-muted/75 text-center pb-2">
                 Двойной клик сбрасывает полосу · Слот A / B для мгновенного сравнения · Лимитер −1 dB
               </p>
             </div>

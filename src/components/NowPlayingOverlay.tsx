@@ -82,6 +82,7 @@ interface NowPlayingOverlayProps {
   onPlayQueueTrack: (track: Track) => void;
   onRemoveQueueTrack?: (trackId: string) => void;
   onMoveQueueTrack?: (index: number, delta: -1 | 1) => void;
+  onShuffleQueue?: () => void;
   onClearQueue?: () => void;
   onSaveQueueAsPlaylist?: () => void;
   onOpenArtist?: (artistId: string) => void;
@@ -165,6 +166,7 @@ export function NowPlayingOverlay({
   onPlayQueueTrack,
   onRemoveQueueTrack,
   onMoveQueueTrack,
+  onShuffleQueue,
   onClearQueue,
   onSaveQueueAsPlaylist,
   onOpenArtist,
@@ -172,8 +174,17 @@ export function NowPlayingOverlay({
   onStartRadio,
 }: NowPlayingOverlayProps) {
   const [tab, setTab] = useState<SideTab>("lyrics");
+  const [showRemaining, setShowRemaining] = useState(false);
+  const [coverBurstKey, setCoverBurstKey] = useState(0);
   const safeDuration = duration > 0 ? duration : track?.duration || 0;
   const pct = safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;
+  const remainingSec = Math.max(0, safeDuration - currentTime);
+  const hasFxActive =
+    audioFx.mode !== "normal" ||
+    Math.abs(playbackRate - 1) > 0.01 ||
+    audioFx.reverb > 0.01 ||
+    loopA !== null ||
+    loopB !== null;
 
   useEffect(() => {
     if (!open) return;
@@ -297,8 +308,24 @@ export function NowPlayingOverlay({
                       animate={{ opacity: 1, scale: isPlaying ? 1 : 0.96, rotate: 0 }}
                       exit={{ opacity: 0.25, scale: 0.94, rotate: 1.5 }}
                       transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                      className="relative z-10 aspect-square overflow-hidden rounded-lg bg-surface hairline-box shadow-[0_28px_64px_-18px_rgba(0,0,0,0.9)]"
+                      onDoubleClick={() => {
+                        setCoverBurstKey((k) => k + 1);
+                        onToggleLike();
+                      }}
+                      title="Двойной клик — добавить / убрать лайк"
+                      className="relative z-10 aspect-square overflow-hidden rounded-lg bg-surface hairline-box shadow-[0_28px_64px_-18px_rgba(0,0,0,0.9)] cursor-pointer select-none"
                     >
+                      {coverBurstKey > 0 && (
+                        <motion.div
+                          key={coverBurstKey}
+                          initial={{ opacity: 0.95, scale: 0.45 }}
+                          animate={{ opacity: 0, scale: 1.45 }}
+                          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                        >
+                          <Heart className="h-20 w-20 text-accent drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]" fill="currentColor" />
+                        </motion.div>
+                      )}
                       {track.coverUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -395,14 +422,21 @@ export function NowPlayingOverlay({
                     onChange={(e) => onSeek(Number(e.target.value))}
                     style={{
                       ["--fill" as string]: `${pct}%`,
-                      ["--thumb-color" as string]: "#FF5A1F",
+                      ["--thumb-color" as string]: "var(--accent)",
                     }}
                     className="braun-mini"
                   />
                   <div className="flex justify-between font-mono text-[11px] tabular-mono text-ink-muted">
                     <span>{formatTime(currentTime)}</span>
                     {isPreview && <span className="text-accent">30s preview</span>}
-                    <span>{formatTime(safeDuration)}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRemaining((v) => !v)}
+                      className="hover:text-ink transition-colors"
+                      title="Нажми для переключения оставшегося времени"
+                    >
+                      {showRemaining && safeDuration > 0 ? `-${formatTime(remainingSec)}` : formatTime(safeDuration)}
+                    </button>
                   </div>
                 </div>
 
@@ -430,7 +464,7 @@ export function NowPlayingOverlay({
                     whileTap={{ scale: 0.9 }}
                     onClick={onTogglePlay}
                     className={`flex h-12 w-12 items-center justify-center rounded-full bg-accent text-ink hover:opacity-95 ${
-                      isPlaying ? "shadow-[0_0_28px_-2px_rgba(255,90,31,0.8)]" : ""
+                      isPlaying ? "shadow-[0_0_28px_-2px_rgba(var(--tint-rgb),0.8)]" : ""
                     }`}
                     aria-label={isPlaying ? "Пауза" : "Играть"}
                   >
@@ -472,18 +506,34 @@ export function NowPlayingOverlay({
                           </span>
                         )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onAudioFxChange({ ...audioFx, pitchLinked: !audioFx.pitchLinked })}
-                        className={`rounded-sm px-1.5 py-0.5 font-mono text-[9.5px] hairline-box ${
-                          audioFx.pitchLinked
-                            ? "border-accent/45 bg-accent/15 text-accent"
-                            : "bg-bg text-ink-muted"
-                        }`}
-                        title="Связка высоты тона со скоростью (как на виниле / TikTok Sped Up и Slowed)"
-                      >
-                        {audioFx.pitchLinked ? "Тон связан" : "Тон сохранён"}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {hasFxActive && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onApplyVibeMode("normal");
+                              onAudioFxChange({ ...audioFx, mode: "normal", reverb: 0 });
+                              onClearLoop();
+                            }}
+                            className="rounded-sm px-1.5 py-0.5 font-mono text-[9.5px] bg-bg text-ink-muted hairline-box hover:text-accent hover:border-accent/45"
+                            title="Плавно вернуть обычную скорость, убрать reverb и петлю"
+                          >
+                            Сброс FX
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onAudioFxChange({ ...audioFx, pitchLinked: !audioFx.pitchLinked })}
+                          className={`rounded-sm px-1.5 py-0.5 font-mono text-[9.5px] hairline-box ${
+                            audioFx.pitchLinked
+                              ? "border-accent/45 bg-accent/15 text-accent"
+                              : "bg-bg text-ink-muted"
+                          }`}
+                          title="Связка высоты тона со скоростью (как на виниле / TikTok Sped Up и Slowed)"
+                        >
+                          {audioFx.pitchLinked ? "Тон связан" : "Тон сохранён"}
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-4 gap-1">
                       {(
@@ -667,7 +717,7 @@ export function NowPlayingOverlay({
                   ))}
                 </div>
 
-                <div className="rounded-md bg-surface/60 backdrop-blur-sm p-5 hairline-box min-h-[420px] lg:max-h-[calc(100vh-190px)] overflow-y-auto overflow-x-hidden">
+                <div className="rounded-md bg-surface/60 backdrop-blur-sm p-5 pb-8 hairline-box min-h-[420px] lg:max-h-[calc(100vh-190px)] overflow-y-auto overflow-x-hidden">
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={tab}
@@ -706,6 +756,7 @@ export function NowPlayingOverlay({
                           onSkipCurrent={onNext}
                           onRemoveTrack={onRemoveQueueTrack}
                           onMoveTrack={onMoveQueueTrack}
+                          onShuffleQueue={onShuffleQueue}
                           onClearQueue={onClearQueue}
                           onSaveAsPlaylist={onSaveQueueAsPlaylist}
                           onOpenArtist={

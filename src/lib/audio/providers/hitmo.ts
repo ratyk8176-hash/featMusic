@@ -14,7 +14,7 @@ export interface HitmoCandidate {
 }
 
 const DERIVATIVE_REGEX =
-  /(?<![\p{L}\p{N}])(?:slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|acoustic version|remix|flip|mashup|snippet|сниппет|ремикс|минус|караоке|кавер)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|acoustic version|remix|flip|mashup|snippet|bass boosted|сниппет|ремикс|минус|караоке|кавер|бассбуст)(?![\p{L}\p{N}])/iu;
 
 const HITMO_CACHE = new Map<string, { value: ResolvedHitmoStream | null; expiresAt: number }>();
 const HITMO_CACHE_MAX = 160;
@@ -232,7 +232,7 @@ export interface ResolvedHitmoStream {
 }
 
 /**
- * Ищет точную ПОЛНУЮ MP3-версию трека на rus.hitmotop.com (работает без VPN/прокси,
+ * Ищет точную ПОЛНУЮ MP3-версию трека на eu.hitmotop.com / rus.hitmotop.com (работает без VPN/прокси,
  * поддерживает HTTP 206 Range-перемотку и даёт реальные 2–4 минуты 128–320kbps аудио).
  */
 export async function resolveHitmoFullTrack(
@@ -306,7 +306,11 @@ export async function resolveHitmoFullTrack(
  * Быстрый поиск полных MP3 на eu.hitmotop.com / rus.hitmotop.com для каталога RU/CIS
  * (закрывает вирусные и андеграундные треки, которых нет в Deezer/iTunes).
  */
-export async function searchHitmoTracks(query: string, limit = 6): Promise<Track[]> {
+export async function searchHitmoTracks(
+  query: string,
+  limit = 6,
+  allowDerivative = false
+): Promise<Track[]> {
   const cleaned = query.trim();
   if (cleaned.length < 2) return [];
   const res = await fetchHitmoCandidates(cleaned);
@@ -314,7 +318,10 @@ export async function searchHitmoTracks(query: string, limit = 6): Promise<Track
 
   const normQ = normalizeText(cleaned);
   const qWords = normQ.split(" ").filter((w) => w.length >= 2);
-  const queryAsksDerivative = DERIVATIVE_REGEX.test(cleaned);
+  const queryAsksDerivative =
+    allowDerivative ||
+    DERIVATIVE_REGEX.test(cleaned) ||
+    /(?:hardtekk|hardstyle|jumpstyle|bass|хардтек|хардтрек|басс)/i.test(cleaned);
   const out: Track[] = [];
   const seen = new Set<string>();
 

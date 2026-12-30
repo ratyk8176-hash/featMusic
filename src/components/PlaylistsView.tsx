@@ -173,7 +173,7 @@ export function PlaylistsView({
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => setCreateOpen((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_22px_-8px_rgba(255,90,31,0.65)] hover:brightness-110 transition-all"
+            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_22px_-8px_rgba(var(--tint-rgb),0.65)] hover:brightness-110 transition-all"
           >
             {createOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {createOpen ? "Закрыть" : "Создать плейлист"}
@@ -457,7 +457,7 @@ export function PlaylistsView({
                       <button
                         type="button"
                         onClick={() => onPlayPlaylist(pl, false)}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-ink shadow-[0_8px_20px_-4px_rgba(255,90,31,0.8)] hover:scale-105 transition-transform"
+                        className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-ink shadow-[0_8px_20px_-4px_rgba(var(--tint-rgb),0.8)] hover:scale-105 transition-transform"
                         title="Слушать"
                         aria-label="Слушать"
                       >

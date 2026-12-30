@@ -14,6 +14,7 @@ export type RepeatMode = "off" | "all" | "one";
 
 export type EqPresetId =
   | "flat"
+  | "hardtekk"
   | "bass"
   | "harman"
   | "hiphop"

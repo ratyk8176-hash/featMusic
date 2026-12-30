@@ -12,7 +12,7 @@ export interface MuzofondCandidate {
 }
 
 const DERIVATIVE_REGEX =
-  /(?<![\p{L}\p{N}])(?:slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|acoustic version|remix|flip|mashup|snippet|сниппет|ремикс|минус|караоке|кавер)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:slowed|reverb|sped up|speed up|nightcore|8d|karaoke|tribute|cover|instrumental|acoustic version|remix|flip|mashup|snippet|bass boosted|сниппет|ремикс|минус|караоке|кавер|бассбуст)(?![\p{L}\p{N}])/iu;
 
 const MZ_CACHE = new Map<string, { value: ResolvedMuzofondStream | null; expiresAt: number }>();
 const MZ_CACHE_MAX = 160;
@@ -246,14 +246,21 @@ export async function resolveMuzofondFullTrack(
  * Быстрый поиск треков на muzofond.fm для каталога RU/CIS (андеграунд, SoundCloud-релизы,
  * например «Урал Гайсин — say no mo» или «Kizaru — Say No Mo», которых нет в глобальном поиске Deezer).
  */
-export async function searchMuzofondTracks(query: string, limit = 6): Promise<Track[]> {
+export async function searchMuzofondTracks(
+  query: string,
+  limit = 6,
+  allowDerivative = false
+): Promise<Track[]> {
   const cleaned = query.trim();
   if (cleaned.length < 2) return [];
   const res = await fetchMuzofondCandidates(cleaned);
   if (!res.ok || res.candidates.length === 0) return [];
 
   const normQ = normalizeText(cleaned);
-  const queryAsksDerivative = DERIVATIVE_REGEX.test(cleaned);
+  const queryAsksDerivative =
+    allowDerivative ||
+    DERIVATIVE_REGEX.test(cleaned) ||
+    /(?:hardtekk|hardstyle|jumpstyle|bass|хардтек|хардтрек|басс)/i.test(cleaned);
   const out: Track[] = [];
   const seen = new Set<string>();
 
@@ -279,7 +286,7 @@ export async function searchMuzofondTracks(query: string, limit = 6): Promise<Tr
     const features = inferAudioFeatures({ id, title: cleanTitle, tags: [] });
     out.push({
       id,
-      source: "itunes", // Маршрутизируется через /api/stream (HTTP 206 + STFT + 10-band EQ)
+      source: "itunes", // Маршрутизируется через /api/stream (HTTP 206 + 10-band EQ)
       sourceId: id,
       title: cleanTitle,
       artist,

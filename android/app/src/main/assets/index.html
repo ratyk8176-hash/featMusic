@@ -424,7 +424,7 @@
     overflow-y: auto; -webkit-overflow-scrolling: touch;
     display: flex; align-items: center; justify-content: center;
     padding: calc(18px + var(--safe-t)) 14px calc(18px + var(--safe-b));
-    background-image: radial-gradient(80% 45% at 50% 8%, rgba(255,90,31,0.12) 0%, transparent 72%);
+    background-image: radial-gradient(80% 45% at 50% 8%, rgba(var(--tint-rgb),0.12) 0%, transparent 72%);
   }
   .auth-card {
     width: 100%; max-width: 390px; border-radius: 10px;
@@ -463,7 +463,7 @@
     color: var(--muted);
   }
   .avatar-btn {
-    width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,90,31,0.45);
+    width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(var(--tint-rgb),0.45);
     background: var(--accent-soft); color: var(--accent);
     font-family: var(--mono); font-size: 11.5px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -483,6 +483,7 @@
       <span class="brand-name">featMusic</span>
     </div>
     <div class="top-actions">
+      <button class="pill-btn accent hide" id="offline-pill">OFFLINE</button>
       <button class="pill-btn accent hide" id="sleep-pill">00:00</button>
       <button class="pill-btn" id="country-pill">RU</button>
       <button class="icon-btn" id="settings-btn" aria-label="Настройки"></button>
@@ -561,6 +562,7 @@
   const EQ_HZ = ["31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
   const EQ_PRESETS = [
     { name: "Flat", gains: [0,0,0,0,0,0,0,0,0,0] },
+    { name: "Hardtekk", gains: [10,9,5.5,1,-1.5,0,1.5,3,4,2.5] },
     { name: "Бас+", gains: [8,7,5,2,0,0,0.5,1,1.5,1] },
     { name: "Harman", gains: [4.5,4,2,0,-0.5,0,1.5,3,2,1.5] },
     { name: "Хип-хоп", gains: [7.5,6.5,3.5,0.5,-1,-0.5,1,2.5,3,2] },
@@ -578,15 +580,27 @@
     nightcore: { label: "Nightcore", badge: "NC", speed: 1.32, pitch: 1.32, reverb: 0.08, linked: true },
   };
   const GENRES = [
-    { num: "01", name: "Русский рэп", desc: "MACAN · Big Baby Tape · OG Buda", q: "MACAN русский рэп", color: "#FF5A1F" },
-    { num: "02", name: "Андеграунд", desc: "madk1d · FORTUNA 812 · тёмный принц", q: "madk1d fortuna 812", color: "#C86D51" },
-    { num: "03", name: "Поп-хиты", desc: "Чарт России и мира", q: "хиты россия поп", color: "#D4A373" },
-    { num: "04", name: "Фонк и драйв", desc: "Phonk · агрессивный бас", q: "phonk drift", color: "#B58B5A" },
-    { num: "05", name: "Инди и рок", desc: "Альтернатива и гитары", q: "indie rock", color: "#7BA098" },
-    { num: "06", name: "Электроника", desc: "House · Techno · Synth", q: "electronic house", color: "#8D9E8B" },
-    { num: "07", name: "Lo-Fi и чилл", desc: "Спокойный ночной фон", q: "lofi chill beats", color: "#938F86" },
-    { num: "08", name: "Зарубежный рэп", desc: "Travis Scott · Yeat · Drake", q: "travis scott yeat", color: "#A87B68" },
+    { num: "01", name: "Hardtekk / Bass", desc: "COPS ATTACK · Sorry Jack · BASSTEKK", q: "hardtekk", color: "#9E3524" },
+    { num: "02", name: "Jumpstyle", desc: "Heavenly Jumpstyle · Bass edits", q: "jumpstyle", color: "#5E547A" },
+    { num: "03", name: "Русский рэп", desc: "MACAN · Big Baby Tape · OG Buda", q: "MACAN русский рэп", color: "#FF5A1F" },
+    { num: "04", name: "Андеграунд", desc: "madk1d · FORTUNA 812 · тёмный принц", q: "madk1d fortuna 812", color: "#C86D51" },
+    { num: "05", name: "Поп-хиты", desc: "Чарт России и мира", q: "хиты россия поп", color: "#D4A373" },
+    { num: "06", name: "Фонк и драйв", desc: "Phonk · агрессивный бас", q: "phonk drift", color: "#B58B5A" },
+    { num: "07", name: "Инди и рок", desc: "Альтернатива и гитары", q: "indie rock", color: "#7BA098" },
+    { num: "08", name: "Электроника", desc: "House · Techno · Synth", q: "electronic house", color: "#8D9E8B" },
+    { num: "09", name: "Lo-Fi и чилл", desc: "Спокойный ночной фон", q: "lofi chill beats", color: "#938F86" },
+    { num: "10", name: "Зарубежный рэп", desc: "Travis Scott · Yeat · Drake", q: "travis scott yeat", color: "#A87B68" },
   ];
+  const HARDTEKK_CHIPS = [
+    ["COPS ATTACK — Грибы", "Грибы COPS ATTACK"],
+    ["Sorry Jack Hardtekk", "sorry jack hardtekk"],
+    ["COPS ATTACK — H2HELL", "H2HELL COPS ATTACK"],
+    ["O my god (Hardtekk)", "Shluzov O my god hardtekk"],
+    ["BASSTEKK", "BASSTEKK hardtekk"],
+    ["STARSHIPS HARDTEKK", "STARSHIPS HARDTEKK"],
+    ["HEAVENLY JUMPSTYLE", "HEAVENLY JUMPSTYLE"],
+  ];
+  const QUICK_TAGS = ["Hardtekk", "COPS ATTACK", "Sorry Jack", "O my god hardtekk", "её ноги", "порезы на руках", "say no mo", "jumpstyle"];
 
   const ICONS = {
     home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>',
@@ -600,7 +614,7 @@
     next: '<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
     down: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>',
     heart: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
-    heartFill: '<svg width="19" height="19" viewBox="0 0 24 24" fill="#FF5A1F" stroke="#FF5A1F" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+    heartFill: '<svg width="19" height="19" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
     shuffle: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
     repeat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
     plus: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -1225,7 +1239,7 @@
     return false;
   };
 
-  let listenTick = 0;
+  let listenTick = 0, showRemaining = false, lastCoverTap = 0;
   function startPollLoop() {
     if (lyrPollTimer) clearInterval(lyrPollTimer);
     lyrPollTimer = setInterval(() => {
@@ -1243,8 +1257,9 @@
     const mp = document.getElementById("mini-progress"); if (mp) mp.style.width = pct.toFixed(2) + "%";
     if (ovOpen && !isSeeking) {
       const sr = document.getElementById("seek-range"); if (sr) sr.value = String(Math.round(pct * 10));
-      document.getElementById("time-cur").textContent = fmtTime(posMs / 1000);
-      document.getElementById("time-dur").textContent = fmtTime(durMs / 1000);
+      const tc = document.getElementById("time-cur"), td = document.getElementById("time-dur");
+      if (tc) tc.textContent = fmtTime(posMs / 1000);
+      if (td) td.textContent = (showRemaining && durMs > 0) ? ("-" + fmtTime(Math.max(0, durMs - posMs) / 1000)) : fmtTime(durMs / 1000);
     }
   }
   function updateActiveLyricLine() {
@@ -1403,10 +1418,16 @@
   function renderSearchResults() {
     const box = document.getElementById("search-results"); if (!box) return;
     if (!searchQuery) {
-      if (!state.recentSearches.length) { box.innerHTML = `<div class="empty">Поиск с автоисправлением Яндекса и базой андеграунда.</div>`; return; }
-      box.innerHTML = `<div class="sec-head"><div class="sec-title">Недавние</div><button class="lyr-btn" id="clr-rs">Очистить</button></div><div class="chip-row">${state.recentSearches.map((q,i)=>`<button class="chip" data-rs="${i}">${esc(q)}</button>`).join("")}</div>`;
-      document.getElementById("clr-rs").onclick = () => { state.recentSearches = []; saveState(); renderSearchResults(); };
-      box.querySelectorAll("[data-rs]").forEach((b) => b.onclick = () => { const q = state.recentSearches[parseInt(b.getAttribute("data-rs"),10)]; document.getElementById("search-input").value = q; document.getElementById("search-clear").style.display = ""; runSearch(q, false); });
+      const recBlock = state.recentSearches.length
+        ? `<div class="sec-head"><div class="sec-title">Недавние</div><button class="lyr-btn" id="clr-rs">Очистить</button></div><div class="chip-row">${state.recentSearches.map((q,i)=>`<button class="chip" data-rs="${i}">${esc(q)}</button>`).join("")}</div>`
+        : "";
+      const popBlock = `<div class="sec-head"><div class="sec-title">Популярные запросы</div></div><div class="chip-row">${QUICK_TAGS.map((q,i)=>`<button class="chip" data-qt="${i}">${esc(q)}</button>`).join("")}</div>`;
+      box.innerHTML = recBlock + popBlock;
+      const clrRs = document.getElementById("clr-rs");
+      if (clrRs) clrRs.onclick = () => { state.recentSearches = []; saveState(); renderSearchResults(); };
+      const applyQ = (q) => { const si = document.getElementById("search-input"), sc = document.getElementById("search-clear"); if (si) si.value = q; if (sc) sc.style.display = ""; runSearch(q, false); };
+      box.querySelectorAll("[data-rs]").forEach((b) => b.onclick = () => applyQ(state.recentSearches[parseInt(b.getAttribute("data-rs"),10)]));
+      box.querySelectorAll("[data-qt]").forEach((b) => b.onclick = () => applyQ(QUICK_TAGS[parseInt(b.getAttribute("data-qt"),10)]));
       return;
     }
     if (searchLoading) { box.innerHTML = `<div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>`; return; }
@@ -1418,7 +1439,14 @@
   }
 
   function renderGenres(root) {
-    root.innerHTML = `<div class="view"><div class="sec-head"><div class="sec-title">Жанры и настроения</div><span class="sec-sub">08</span></div><div class="card-grid">${GENRES.map((g,i)=>`<button class="genre-card" data-gi="${i}"><span class="genre-bar" style="background:${g.color}"></span><span class="genre-num">${g.num}</span><div><div class="genre-name">${esc(g.name)}</div><div class="genre-desc trunc">${esc(g.desc)}</div></div></button>`).join("")}</div></div>`;
+    const htCard = `<div class="fx-card" style="margin-bottom:14px">
+      <div class="sec-head" style="margin-top:0"><div><div class="mono" style="font-size:9px;color:var(--accent);letter-spacing:0.12em">HARDTEKK · BASS BOOST</div><div class="sec-title">Навалить басс</div></div><button class="lyr-btn active" id="ht-eq-btn">EQ: Bass</button></div>
+      <div class="chip-row" style="margin:6px 0 0">${HARDTEKK_CHIPS.map((c,i)=>`<button class="chip" data-ht="${i}">${esc(c[0])}</button>`).join("")}</div>
+    </div>`;
+    root.innerHTML = `<div class="view">${htCard}<div class="sec-head"><div class="sec-title">Жанры и настроения</div><span class="sec-sub">${String(GENRES.length).padStart(2,"0")}</span></div><div class="card-grid">${GENRES.map((g,i)=>`<button class="genre-card" data-gi="${i}"><span class="genre-bar" style="background:${g.color}"></span><span class="genre-num">${g.num}</span><div><div class="genre-name">${esc(g.name)}</div><div class="genre-desc trunc">${esc(g.desc)}</div></div></button>`).join("")}</div></div>`;
+    const eqBtn = document.getElementById("ht-eq-btn");
+    if (eqBtn) eqBtn.onclick = () => { state.eqGains = [10,9,5.5,1,-1.5,0,1.5,3,4,2.5]; state.eqBypass = false; saveState(); applyEqToNative(); toast("EQ: Hardtekk / Bass (+10 dB)"); };
+    root.querySelectorAll("[data-ht]").forEach((b) => b.onclick = () => { const c = HARDTEKK_CHIPS[parseInt(b.getAttribute("data-ht"),10)]; switchTab("search"); setTimeout(() => runSearch(c[1], true), 40); });
     root.querySelectorAll("[data-gi]").forEach((b) => b.onclick = () => { const g = GENRES[parseInt(b.getAttribute("data-gi"),10)]; switchTab("search"); setTimeout(() => runSearch(g.q, true), 40); });
   }
 
@@ -1517,13 +1545,15 @@
     if (!currentTrack) { body.innerHTML = `<div class="empty">Трек не выбран</div>`; return; }
 
     if (ovTab === "cover") {
-      body.innerHTML = `<div class="vinyl-stage">
+      body.innerHTML = `<div class="vinyl-stage" id="ov-cover-tap">
         <div class="vinyl-disc${playing?" spinning":""}" id="vinyl-disc"></div>
         ${currentTrack.coverUrl ? `<img class="vinyl-art" src="${esc(currentTrack.coverUrl)}" alt=""/>` : `<div class="vinyl-art" style="display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:28px;color:var(--accent)">●</div>`}
       </div>
       <div class="ov-title trunc">${esc(currentTrack.title)}</div>
       <div class="ov-artist trunc">${esc(currentTrack.artist)}</div>
       <div class="quick-fx">${Object.entries(VIBE_MODES).map(([id,m]) => `<button class="fx-chip${state.audioFx.mode===id?" active":""}" data-vm="${id}">${m.label}</button>`).join("")}</div>`;
+      const ct = document.getElementById("ov-cover-tap");
+      if (ct) ct.onclick = () => { const now = Date.now(); if (now - lastCoverTap < 300) { toggleLike(currentTrack); lastCoverTap = 0; } else lastCoverTap = now; };
       body.querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => applyVibeMode(b.getAttribute("data-vm")));
     } else if (ovTab === "lyrics") {
       const off = Number(state.lyricOffsets[lyrState.key] || 0);
@@ -1560,7 +1590,7 @@
     } else if (ovTab === "eq") {
       const renderSvg = () => {
         const pts = state.eqGains.map((g,i)=>`${(16+i*32)},${(42-g*2.1).toFixed(1)}`).join(" ");
-        const col = state.eqBypass ? "#6C6962" : "#FF5A1F";
+        const col = state.eqBypass ? "#6C6962" : liveAccentHex;
         return `<line x1="0" y1="42" x2="320" y2="42" stroke="rgba(242,239,233,0.14)" stroke-dasharray="3 3"/><polyline fill="none" stroke="${col}" stroke-width="2" points="${pts}"/>${state.eqGains.map((g,i)=>`<circle cx="${16+i*32}" cy="${(42-g*2.1).toFixed(1)}" r="2.8" fill="${col}"/>`).join("")}`;
       };
       const fg = (g) => { const pct=((15-g)/30)*100; return { pct, top: g>=0?pct:50, h: Math.abs(pct-50) }; };
@@ -1647,7 +1677,7 @@
     } else if (ovTab === "fx") {
       const fx = state.audioFx;
       body.innerHTML = `<div class="fx-card">
-        <div class="sec-head" style="margin-top:0"><div class="sec-title">Версия трека</div><button class="lyr-btn${fx.pitchLinked?" active":""}" id="fx-link">${fx.pitchLinked?"Тон связан":"Тон сохранён"}</button></div>
+        <div class="sec-head" style="margin-top:0"><div class="sec-title">Версия трека</div><div style="display:flex;gap:4px">${(fx.mode!=="normal"||Math.abs((fx.speed||1)-1)>0.01||(fx.reverb||0)>0.01||loopAMs>=0||loopBMs>=0)?`<button class="lyr-btn" id="fx-reset-all">Сброс</button>`:""}<button class="lyr-btn${fx.pitchLinked?" active":""}" id="fx-link">${fx.pitchLinked?"Тон связан":"Тон сохранён"}</button></div></div>
         <div class="quick-fx">${Object.entries(VIBE_MODES).map(([id,m]) => `<button class="fx-chip${fx.mode===id?" active":""}" data-vm="${id}">${m.label}</button>`).join("")}</div>
         <div class="fx-row"><span class="fx-lbl">Скорость</span><input type="range" class="hifi-range" id="fx-sp" min="0.6" max="1.6" step="0.02" value="${fx.speed||1}"/><span class="fx-val" id="fx-spv">${(fx.speed||1).toFixed(2)}x</span></div>
         <div class="fx-row"><span class="fx-lbl">Reverb</span><input type="range" class="hifi-range" id="fx-rv" min="0" max="1" step="0.02" value="${fx.reverb||0}"/><span class="fx-val" id="fx-rvv">${Math.round((fx.reverb||0)*100)}%</span></div>
@@ -1670,6 +1700,7 @@
       <div class="mono" style="font-size:9.5px;color:var(--dim);text-align:center">${esc(engineInfoText)}</div>`;
       body.querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => applyVibeMode(b.getAttribute("data-vm")));
       body.querySelectorAll("[data-ft]").forEach((b) => b.onclick = () => { state.fxTransitionMs = parseInt(b.getAttribute("data-ft"), 10); saveState(); renderOvBody(); });
+      const fxR = document.getElementById("fx-reset-all"); if (fxR) fxR.onclick = () => { fx.reverb=0; loopAMs=-1; loopBMs=-1; applyLoopToNative(); applyVibeMode("normal"); toast("FX сброшены"); };
       document.getElementById("fx-link").onclick = () => { fx.pitchLinked=!fx.pitchLinked; if (fx.pitchLinked) fx.pitch=fx.speed; saveState(); applyFxToNative(0); renderOvBody(); };
       document.getElementById("fx-sp").oninput = (e) => { const v=parseFloat(e.target.value); fx.speed=v; if (fx.pitchLinked) fx.pitch=v; fx.mode="custom"; document.getElementById("fx-spv").textContent=v.toFixed(2)+"x"; applyFxToNative(); updateMiniAndOverlayChrome(); };
       document.getElementById("fx-sp").onchange = saveState;
@@ -1681,8 +1712,9 @@
       body.querySelectorAll("[data-slp]").forEach((b) => b.onclick = () => { applySleepMode(b.getAttribute("data-slp")); renderOvBody(); });
     } else if (ovTab === "queue") {
       const up = queue.slice(qIndex + 1);
-      body.innerHTML = `<div class="sec-head" style="margin-top:0"><div><div class="sec-title">Далее (${up.length})</div><div class="sec-sub">${repeatMode==="auto"?"∞ Авто-очередь активна":"Повтор"}</div></div><div style="display:flex;gap:4px"><button class="lyr-btn" id="q-refill">+ Похожие</button><button class="lyr-btn" id="q-clr">Очистить</button></div></div>
+      body.innerHTML = `<div class="sec-head" style="margin-top:0"><div><div class="sec-title">Далее (${up.length})</div><div class="sec-sub">${repeatMode==="auto"?"∞ Авто-очередь активна":"Повтор"}</div></div><div style="display:flex;gap:4px">${up.length>=2?`<button class="lyr-btn" id="q-shuf">Микс</button>`:""}<button class="lyr-btn" id="q-refill">+ Похожие</button><button class="lyr-btn" id="q-clr">Очистить</button></div></div>
       <div id="q-list">${renderTrackRows(up,{queueControls:true,empty:"Скоро пополнится автоматически"})}</div>`;
+      const qSh = document.getElementById("q-shuf"); if (qSh) qSh.onclick = () => { const rest = queue.slice(qIndex + 1); for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; } queue = queue.slice(0, qIndex + 1).concat(rest); state.lastQueue=queue.slice(0,30); saveState(); renderOvBody(); toast("Очередь перемешана"); };
       document.getElementById("q-refill").onclick = () => { toast("Докидываю…"); refillAutoQueue(); };
       document.getElementById("q-clr").onclick = () => { queue = currentTrack ? [currentTrack] : []; qIndex = currentTrack ? 0 : -1; state.lastQueue=queue; saveState(); renderOvBody(); };
       bindTrackList(document.getElementById("q-list"), up, (t,i)=>{ qIndex=qIndex+1+i; startTrack(queue[qIndex]); }, {
@@ -1896,6 +1928,11 @@
     sr.oninput = () => { isSeeking = true; posMs = (parseInt(sr.value,10)/1000)*durMs; document.getElementById("time-cur").textContent = fmtTime(posMs/1000); };
     sr.onchange = () => { if (Native) Native.seekTo(Math.round((parseInt(sr.value,10)/1000)*durMs)); isSeeking = false; };
 
+    const tdEl = document.getElementById("time-dur");
+    if (tdEl) tdEl.onclick = () => { showRemaining = !showRemaining; updateProgressOnly(); };
+    const offPill = document.getElementById("offline-pill");
+    const syncOnline = () => { if (offPill) offPill.classList.toggle("hide", navigator.onLine !== false); };
+    window.addEventListener("online", syncOnline); window.addEventListener("offline", syncOnline); syncOnline();
     if (Native && Native.getEngineInfo) { try { engineInfoText = Native.getEngineInfo(); } catch {} }
     document.body.classList.toggle("eco-ram", !!state.ecoMode);
     startPollLoop(); applyEqToNative(); applyFxToNative(0); updateMiniAndOverlayChrome(); syncThemeFromTrack(currentTrack);

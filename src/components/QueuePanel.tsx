@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, X, ArrowUp, ArrowDown, Trash2, SkipForward, Infinity as InfinityIcon, Loader2, ListPlus } from "lucide-react";
+import { Play, X, ArrowUp, ArrowDown, Trash2, SkipForward, Shuffle, Infinity as InfinityIcon, Loader2, ListPlus } from "lucide-react";
 import type { Track } from "@/lib/types";
 import { formatTime } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ interface QueuePanelProps {
   autoplayLoading?: boolean;
   onPlayTrack: (track: Track) => void;
   onSkipCurrent?: () => void;
+  onShuffleQueue?: () => void;
   onRemoveTrack?: (trackId: string) => void;
   onMoveTrack?: (index: number, delta: -1 | 1) => void;
   onClearQueue?: () => void;
@@ -27,6 +28,7 @@ export function QueuePanel({
   autoplayLoading = false,
   onPlayTrack,
   onSkipCurrent,
+  onShuffleQueue,
   onRemoveTrack,
   onMoveTrack,
   onClearQueue,
@@ -40,12 +42,13 @@ export function QueuePanel({
       </div>
     );
   }
+  const totalSec = queue.reduce((sum, t) => sum + (Number.isFinite(t.duration) ? Math.max(0, t.duration) : 0), 0);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
-          <span>{queue.length} в очереди</span>
+          <span>{queue.length} в очереди{totalSec > 0 ? ` · ${formatTime(totalSec)}` : ""}</span>
           {infiniteMode && (
             <span
               className="inline-flex items-center gap-1 rounded-sm bg-accent/[0.1] px-1.5 py-px text-[9px] text-accent hairline-box border-accent/30"
@@ -59,6 +62,17 @@ export function QueuePanel({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {onShuffleQueue && queue.length >= 3 && (
+            <button
+              type="button"
+              onClick={onShuffleQueue}
+              className="inline-flex items-center gap-1 rounded-sm bg-bg px-2 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted hairline-box hover:border-accent/50 hover:text-accent transition-colors"
+              title="Перемешать следующие треки очереди"
+            >
+              <Shuffle className="h-3 w-3" />
+              Микс
+            </button>
+          )}
           {onSaveAsPlaylist && queue.length > 0 && (
             <button
               type="button"

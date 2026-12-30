@@ -210,15 +210,39 @@ export function LyricsPanel({
     saveLyricsOffset(track.id, 0);
   };
 
-  const handleCopyLyrics = () => {
+  const handleCopyLyrics = async () => {
     const text =
       activeSynced.length > 0
         ? activeSynced.map((l) => l.text).join("\n")
         : activePlain || "";
     if (!text) return;
-    void navigator.clipboard?.writeText(text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    let ok = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   const scrollToActive = useCallback((idx?: number, behavior: ScrollBehavior = "smooth") => {
@@ -461,7 +485,7 @@ export function LyricsPanel({
                   }}
                   className={`group relative flex w-full items-baseline gap-3 overflow-hidden rounded-lg px-3.5 py-2.5 text-left ${
                     isActive
-                      ? "bg-gradient-to-r from-accent/[0.2] via-accent/[0.08] to-transparent shadow-[0_10px_28px_-14px_rgba(255,90,31,0.55),inset_0_0_0_1px_rgba(255,90,31,0.22)]"
+                      ? "bg-gradient-to-r from-accent/[0.2] via-accent/[0.08] to-transparent shadow-[0_10px_28px_-14px_rgba(var(--tint-rgb),0.55),inset_0_0_0_1px_rgba(var(--tint-rgb),0.22)]"
                       : "hover:bg-ink/[0.04]"
                   }`}
                 >
@@ -469,7 +493,7 @@ export function LyricsPanel({
                     <motion.span
                       layoutId={`${layoutScope}-active-bar`}
                       transition={{ type: "spring", stiffness: 360, damping: 30, mass: 0.8 }}
-                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-accent shadow-[0_0_18px_rgba(255,90,31,0.85)]"
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-accent shadow-[0_0_18px_rgba(var(--tint-rgb),0.85)]"
                     />
                   )}
                   <span
@@ -517,7 +541,7 @@ export function LyricsPanel({
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-accent pulse-dot" />
                 <ArrowDown className="h-3 w-3" />
-                {userPeeking ? "Вернуться сейчас (авто через 4с)" : "Следовать за текстом"}
+                {userPeeking ? `Вернуться сейчас (авто через ${(AUTO_RESUME_MS / 1000).toFixed(1)}с)` : "Следовать за текстом"}
               </button>
             </motion.div>
           )}

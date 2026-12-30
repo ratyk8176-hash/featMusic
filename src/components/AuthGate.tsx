@@ -343,7 +343,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         className="pointer-events-none fixed inset-0"
         style={{
           background:
-            "radial-gradient(50% 42% at 50% 10%, rgba(255,90,31,0.12) 0%, transparent 72%), radial-gradient(38% 32% at 15% 88%, rgba(255,90,31,0.06) 0%, transparent 70%)",
+            "radial-gradient(50% 42% at 50% 10%, rgba(var(--tint-rgb),0.12) 0%, transparent 72%), radial-gradient(38% 32% at 15% 88%, rgba(var(--tint-rgb),0.06) 0%, transparent 70%)",
         }}
       />
 
@@ -356,7 +356,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         {/* Brand header */}
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="h-3 w-3 rounded-full bg-accent shadow-[0_0_0_4px_rgba(255,90,31,0.18)]" />
+            <span className="h-3 w-3 rounded-full bg-accent shadow-[0_0_0_4px_rgba(var(--tint-rgb),0.18)]" />
             <span className="text-[20px] font-semibold tracking-[-0.03em] text-ink">
               featMusic
             </span>

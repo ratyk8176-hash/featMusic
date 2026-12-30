@@ -40,7 +40,7 @@ export function BrandLogo({ isPlaying = false, size = "sm", onClick }: BrandLogo
           </>
         )}
         <motion.span
-          className="relative block rounded-full bg-accent shadow-[0_0_12px_rgba(255,90,31,0.55)]"
+          className="relative block rounded-full bg-accent shadow-[0_0_12px_rgba(var(--tint-rgb),0.55)]"
           style={{
             width: isLg ? 12 : 8.5,
             height: isLg ? 12 : 8.5,

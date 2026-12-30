@@ -74,7 +74,35 @@ const ALIAS_RULES: Array<[string, string]> = [
   ["пост малон", "post malone"],
   ["дон толивер", "don toliver"],
   ["yeat|йит", "yeat"],
+  ["хардтрекк|хардтекк|хардтрек|хардтек|хрдтек|hardtrekk|hardtrek", "hardtekk"],
+  ["коппс аттак|коппс атак|копс аттак|копс атак|грибы копс", "cops attack"],
+  ["сорри джек|сори джек|сорри джэк|сори джэк", "sorry jack"],
+  ["джампстайл|джамп стайл|джампстаил", "jumpstyle"],
+  ["хардстайл|хард стайл", "hardstyle"],
+  ["бассбуст|басбуст|басс буст|бас буст", "bass boosted"],
+  ["оу май гад|о май гад", "o my god"],
+  ["навалить басс|наваливаем басс|басс", "bass"],
 ];
+
+const STYLE_MODIFIER_TOKENS = new Set([
+  "hardtekk",
+  "hardstyle",
+  "jumpstyle",
+  "bass",
+  "boosted",
+  "bassboosted",
+  "phonk",
+  "remix",
+  "edit",
+  "flip",
+  "mix",
+  "slowed",
+  "reverb",
+  "sped",
+  "speed",
+  "nightcore",
+  "version",
+]);
 
 const ARTIST_ALIASES: Array<[RegExp, string]> = ALIAS_RULES.map(([alts, target]) => [
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "giu"),
@@ -85,6 +113,8 @@ export function expandSearchQueries(rawQuery: string): {
   primary: string;
   variants: string[];
   expandedTokens: string[];
+  coreTokens: string[];
+  styleModifiers: string[];
 } {
   const primary = rawQuery.trim();
   let aliasExpanded = primary;
@@ -101,6 +131,20 @@ export function expandSearchQueries(rawQuery: string): {
   const variants = changed ? [aliasExpanded, primary] : [primary];
 
   const words = normalizeText(aliasExpanded).split(" ").filter((w) => w.length >= 2);
+  const styleModifiers = Array.from(new Set(words.filter((w) => STYLE_MODIFIER_TOKENS.has(w))));
+  const coreTokens = Array.from(new Set(words.filter((w) => !STYLE_MODIFIER_TOKENS.has(w))));
+
+  // Если в запросе есть «название + жанр-модификатор» (напр. «sorry jack hardtekk»),
+  // ищем также чистое название и bass-boosted/remix-версии, чтобы не терять реальные релизы!
+  if (styleModifiers.length >= 1 && coreTokens.length >= 2) {
+    const coreQuery = coreTokens.join(" ");
+    if (!variants.includes(coreQuery)) variants.push(coreQuery);
+    if (styleModifiers.some((m) => m === "hardtekk" || m === "bass" || m === "hardstyle" || m === "jumpstyle")) {
+      const bbQuery = `${coreQuery} bass boosted`;
+      if (!variants.includes(bbQuery)) variants.push(bbQuery);
+    }
+  }
+
   if (words.length >= 2) {
     const cyrillicWords = words.filter((w) => /[\u0400-\u04FF]/.test(w));
     if (cyrillicWords.length >= 1 && cyrillicWords.length < words.length) {
@@ -119,7 +163,9 @@ export function expandSearchQueries(rawQuery: string): {
 
   return {
     primary: changed ? aliasExpanded : primary,
-    variants: Array.from(new Set(variants)).slice(0, 3),
+    variants: Array.from(new Set(variants)).slice(0, 4),
     expandedTokens,
+    coreTokens,
+    styleModifiers,
   };
 }

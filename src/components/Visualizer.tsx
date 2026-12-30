@@ -65,6 +65,8 @@ export function Visualizer({
       const beatHz = Math.max(0.8, bpm / 60);
       const t = now / 1000;
 
+      const accentCss =
+        getComputedStyle(canvas).getPropertyValue("--accent").trim() || "#FF5A1F";
       let settled = !isPlaying;
       for (let i = 0; i < bars; i++) {
         let target = 0.08;
@@ -90,7 +92,7 @@ export function Visualizer({
 
         ctx.fillStyle = isPlaying
           ? smoothed[i] > 0.62
-            ? "#FF5A1F"
+            ? accentCss
             : "rgba(242, 239, 233, 0.72)"
           : "rgba(242, 239, 233, 0.2)";
         ctx.fillRect(x, y, barW, bh);

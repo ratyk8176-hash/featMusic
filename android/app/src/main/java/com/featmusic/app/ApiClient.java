@@ -101,7 +101,41 @@ public final class ApiClient {
         ALIASES.put("урал гайсин", "урал гайсин");
         ALIASES.put("темный принц", "тёмный принц");
         ALIASES.put("йит", "yeat");
+        ALIASES.put("хардтрекк", "hardtekk");
+        ALIASES.put("хардтекк", "hardtekk");
+        ALIASES.put("хардтрек", "hardtekk");
+        ALIASES.put("хардтек", "hardtekk");
+        ALIASES.put("хрдтек", "hardtekk");
+        ALIASES.put("hardtrekk", "hardtekk");
+        ALIASES.put("hardtrek", "hardtekk");
+        ALIASES.put("коппс аттак", "cops attack");
+        ALIASES.put("коппс атак", "cops attack");
+        ALIASES.put("копс аттак", "cops attack");
+        ALIASES.put("копс атак", "cops attack");
+        ALIASES.put("сорри джек", "sorry jack");
+        ALIASES.put("сори джек", "sorry jack");
+        ALIASES.put("сорри джэк", "sorry jack");
+        ALIASES.put("сори джэк", "sorry jack");
+        ALIASES.put("джампстайл", "jumpstyle");
+        ALIASES.put("джамп стайл", "jumpstyle");
+        ALIASES.put("хардстайл", "hardstyle");
+        ALIASES.put("хард стайл", "hardstyle");
+        ALIASES.put("бассбуст", "bass boosted");
+        ALIASES.put("басбуст", "bass boosted");
+        ALIASES.put("басс буст", "bass boosted");
+        ALIASES.put("оу май гад", "o my god");
+        ALIASES.put("навалить басс", "bass");
+        ALIASES.put("наваливаем басс", "bass");
     }
+
+    private static final Set<String> STYLE_MODS = new HashSet<>(Arrays.asList(
+            "hardtekk", "hardstyle", "jumpstyle", "bass", "boosted", "bassboosted",
+            "phonk", "remix", "edit", "flip", "mix", "slowed", "reverb", "sped", "speed", "nightcore"
+    ));
+
+    private static final Pattern STYLE_ALLOW_RE = Pattern.compile(
+            "(?iu)(hardtekk|hardtrekk|hardstyle|jumpstyle|bass|boosted|phonk|remix|slowed|reverb|sped up|speed up|nightcore|edit|mix|хардтек|хардтрек|басс|джампстайл|ремикс)"
+    );
 
     private static final Set<String> RU_LATIN = new HashSet<>(Arrays.asList(
             "madk1d", "villian", "fortuna 812", "kai angel", "9mice", "heronwater", "cupsize",
@@ -525,33 +559,54 @@ public final class ApiClient {
             }
             String expanded = expandAliases(q);
             String cc = country == null ? "RU" : country.toUpperCase(Locale.ROOT);
+            String[] allWords = norm(expanded).split(" ");
+            List<String> coreList = new ArrayList<>();
+            List<String> modList = new ArrayList<>();
+            for (String w : allWords) {
+                if (w.length() < 2) continue;
+                if (STYLE_MODS.contains(w)) modList.add(w);
+                else coreList.add(w);
+            }
+            String coreQuery = (!modList.isEmpty() && coreList.size() >= 2) ? String.join(" ", coreList) : "";
+            boolean allowDeriv = !modList.isEmpty() || STYLE_ALLOW_RE.matcher(expanded).find();
 
             Future<List<JSONObject>> dzF = POOL.submit(() -> searchDeezer(expanded, 16));
-            boolean isCis = "RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc);
+            Future<List<JSONObject>> dzCoreF = !coreQuery.isEmpty()
+                    ? POOL.submit(() -> searchDeezer(coreQuery, 10))
+                    : null;
+            boolean isCis = "RU".equals(cc) || "KZ".equals(cc) || "UA".equals(cc)
+                    || expanded.toLowerCase(Locale.ROOT).matches(".*(hardtekk|hardstyle|jumpstyle|cops attack|sorry jack|bass boosted|o my god).*");
             Future<List<JSONObject>> ymF = isCis
                     ? POOL.submit(() -> searchYandex(q, 14))
                     : POOL.submit(() -> new ArrayList<JSONObject>());
             Future<List<JSONObject>> itF = POOL.submit(() -> searchItunes(expanded, cc, 10));
             Future<List<JSONObject>> mzF = isCis
-                    ? POOL.submit(() -> searchMuzofondTracks(expanded, 8))
+                    ? POOL.submit(() -> searchMuzofondTracks(expanded, 8, allowDeriv))
                     : POOL.submit(() -> new ArrayList<JSONObject>());
             Future<List<JSONObject>> hmF = isCis
-                    ? POOL.submit(() -> searchHitmoTracks(expanded, 6))
+                    ? POOL.submit(() -> searchHitmoTracks(expanded, 8, allowDeriv))
                     : POOL.submit(() -> new ArrayList<JSONObject>());
+            Future<List<JSONObject>> hmCoreF = (isCis && !coreQuery.isEmpty())
+                    ? POOL.submit(() -> searchHitmoTracks(coreQuery, 8, allowDeriv))
+                    : null;
 
             List<JSONObject> dz = safeGet(dzF, new ArrayList<>());
+            List<JSONObject> dzCore = dzCoreF != null ? safeGet(dzCoreF, new ArrayList<>()) : new ArrayList<>();
             List<JSONObject> ym = safeGet(ymF, new ArrayList<>());
             List<JSONObject> it = safeGet(itF, new ArrayList<>());
             List<JSONObject> mz = safeGet(mzF, new ArrayList<>());
             List<JSONObject> hm = safeGet(hmF, new ArrayList<>());
+            List<JSONObject> hmCore = hmCoreF != null ? safeGet(hmCoreF, new ArrayList<>()) : new ArrayList<>();
 
             Map<String, JSONObject> dedup = new LinkedHashMap<>();
             List<JSONObject> merged = new ArrayList<>();
             merged.addAll(dz);
+            merged.addAll(dzCore);
             merged.addAll(ym);
             merged.addAll(it);
             merged.addAll(mz);
             merged.addAll(hm);
+            merged.addAll(hmCore);
             for (JSONObject t : merged) {
                 String fp = fingerprint(t.optString("artist"), t.optString("title"));
                 JSONObject prev = dedup.get(fp);
@@ -572,10 +627,15 @@ public final class ApiClient {
 
             String[] qToks = norm(expanded).split(" ");
             List<JSONObject> ranked = new ArrayList<>(dedup.values());
-            Collections.sort(ranked, (a, b) -> Double.compare(scoreTrack(b, q, expanded, qToks), scoreTrack(a, q, expanded, qToks)));
+            final List<String> finalCore = coreList;
+            final List<String> finalMods = modList;
+            Collections.sort(ranked, (a, b) -> Double.compare(
+                    scoreTrack(b, q, expanded, qToks, finalCore, finalMods),
+                    scoreTrack(a, q, expanded, qToks, finalCore, finalMods)
+            ));
             List<JSONObject> top = new ArrayList<>();
             for (JSONObject t : ranked) {
-                if (scoreTrack(t, q, expanded, qToks) > -4.0) top.add(t);
+                if (scoreTrack(t, q, expanded, qToks, finalCore, finalMods) > -2.5) top.add(t);
                 if (top.size() >= 12) break;
             }
 
@@ -621,18 +681,32 @@ public final class ApiClient {
         return result;
     }
 
-    private static double scoreTrack(JSONObject t, String rawQ, String expanded, String[] toks) {
+    private static double scoreTrack(JSONObject t, String rawQ, String expanded, String[] toks, List<String> coreList, List<String> modList) {
         String nt = norm(t.optString("title"));
         String na = norm(t.optString("artist"));
         String nq = norm(rawQ);
         String np = norm(expanded);
+        String corePhrase = (!modList.isEmpty() && coreList.size() >= 2) ? String.join(" ", coreList) : "";
         double score = 0;
         if (nt.equals(nq) || nt.equals(np)) score += 3.0;
+        else if (!corePhrase.isEmpty() && (nt.equals(corePhrase) || nt.startsWith(corePhrase + " ") || nt.startsWith(corePhrase + "("))) score += 2.6;
         else if (nt.startsWith(nq) && nq.length() >= 3) score += 1.1;
         else if (nt.contains(nq) && nq.length() >= 3) score += 0.6;
 
         String[] tw = nt.split(" ");
         String[] aw = na.split(" ");
+        if (!corePhrase.isEmpty()) {
+            int cHits = 0;
+            for (String ct : coreList) {
+                if (fuzzyHit(ct, nt, tw) || fuzzyHit(ct, na, aw)) cHits++;
+            }
+            if (cHits < coreList.size()) {
+                score -= 4.5 * (coreList.size() - cHits);
+            } else {
+                score += 1.6;
+                if (STYLE_ALLOW_RE.matcher(t.optString("title") + " " + t.optString("artist")).find()) score += 1.15;
+            }
+        }
         int matched = 0;
         int valid = 0;
         for (String tok : toks) {
@@ -647,7 +721,8 @@ public final class ApiClient {
             if (valid >= 2 && cov >= 0.99) score += 2.0;
         }
         score += Math.min(2.2, (t.optInt("rawRank", 0) / 340000.0) * 1.1);
-        if (!DERIVATIVE_RE.matcher(rawQ).find() && DERIVATIVE_RE.matcher(t.optString("title")).find()) score -= 0.7;
+        boolean wantsDeriv = DERIVATIVE_RE.matcher(rawQ).find() || STYLE_ALLOW_RE.matcher(rawQ).find() || STYLE_ALLOW_RE.matcher(expanded).find();
+        if (!wantsDeriv && DERIVATIVE_RE.matcher(t.optString("title")).find()) score -= 0.7;
         if (t.optString("title").contains(" — ")) score -= 0.9;
         return score;
     }
@@ -1003,7 +1078,7 @@ public final class ApiClient {
         }
     }
 
-    private static List<JSONObject> searchMuzofondTracks(String rawQuery, int limit) {
+    private static List<JSONObject> searchMuzofondTracks(String rawQuery, int limit, boolean allowDerivative) {
         List<JSONObject> out = new ArrayList<>();
         try {
             String cleaned = sanitizeMuzofondQuery(rawQuery);
@@ -1013,7 +1088,7 @@ public final class ApiClient {
             String[] parts = MZ_SPLIT_RE.split(html);
             String nq = norm(cleaned);
             String[] qWords = nq.split(" ");
-            boolean wantsDeriv = DERIVATIVE_RE.matcher(cleaned).find();
+            boolean wantsDeriv = allowDerivative || DERIVATIVE_RE.matcher(cleaned).find() || STYLE_ALLOW_RE.matcher(cleaned).find();
             Set<String> seen = new HashSet<>();
             for (int i = 1; i < parts.length && out.size() < limit; i++) {
                 String block = parts[i];
@@ -1095,7 +1170,7 @@ public final class ApiClient {
         return null;
     }
 
-    private static List<JSONObject> searchHitmoTracks(String rawQuery, int limit) {
+    private static List<JSONObject> searchHitmoTracks(String rawQuery, int limit, boolean allowDerivative) {
         List<JSONObject> out = new ArrayList<>();
         try {
             String cleaned = sanitizeSearchToken(rawQuery);
@@ -1106,7 +1181,7 @@ public final class ApiClient {
             Matcher m = HITMO_LI_RE.matcher(pair[1]);
             String nq = norm(cleaned);
             String[] qWords = nq.split(" ");
-            boolean wantsDeriv = DERIVATIVE_RE.matcher(cleaned).find();
+            boolean wantsDeriv = allowDerivative || DERIVATIVE_RE.matcher(cleaned).find() || STYLE_ALLOW_RE.matcher(cleaned).find();
             Set<String> seen = new HashSet<>();
             while (m.find() && out.size() < limit) {
                 try {

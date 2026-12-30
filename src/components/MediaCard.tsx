@@ -43,7 +43,7 @@ export const MediaCard = memo(function MediaCard({
     el.style.transform = `perspective(680px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px)`;
     if (glareRef.current) {
       glareRef.current.style.opacity = "1";
-      glareRef.current.style.background = `radial-gradient(210px circle at ${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%, rgba(255,90,31,0.14), transparent 62%)`;
+      glareRef.current.style.background = `radial-gradient(210px circle at ${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%, rgba(var(--tint-rgb),0.14), transparent 62%)`;
     }
   };
 
@@ -114,7 +114,7 @@ export const MediaCard = memo(function MediaCard({
           <span
             className={`absolute left-2 top-2 rounded-sm px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-mono backdrop-blur-md hairline-box ${
               isTop3
-                ? "bg-accent text-ink border-accent/80 shadow-[0_4px_14px_rgba(255,90,31,0.45)]"
+                ? "bg-accent text-ink border-accent/80 shadow-[0_4px_14px_rgba(var(--tint-rgb),0.45)]"
                 : "bg-bg/80 text-ink"
             }`}
           >
@@ -145,7 +145,7 @@ export const MediaCard = memo(function MediaCard({
             e.stopPropagation();
             onPlay();
           }}
-          className={`absolute bottom-2.5 right-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-ink shadow-[0_10px_24px_-4px_rgba(255,90,31,0.75)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`absolute bottom-2.5 right-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-ink shadow-[0_10px_24px_-4px_rgba(var(--tint-rgb),0.75)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isActive
               ? "opacity-100 translate-y-0 scale-100"
               : "opacity-0 translate-y-3 scale-75 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100"

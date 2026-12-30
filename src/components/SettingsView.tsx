@@ -176,7 +176,7 @@ export function SettingsView({
               onChange={(e) =>
                 onUpdateSettings({ ...settings, prioritizeFullTracks: e.target.checked })
               }
-              className="h-4 w-4 accent-[#FF5A1F]"
+              className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
 
@@ -195,7 +195,7 @@ export function SettingsView({
               onChange={(e) =>
                 onUpdateSettings({ ...settings, onlyFullTracks: e.target.checked })
               }
-              className="h-4 w-4 accent-[#FF5A1F]"
+              className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
 
@@ -214,7 +214,7 @@ export function SettingsView({
               onChange={(e) =>
                 onUpdateSettings({ ...settings, autoSkipErrors: e.target.checked })
               }
-              className="h-4 w-4 accent-[#FF5A1F]"
+              className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
         </div>

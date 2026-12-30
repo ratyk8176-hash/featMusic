@@ -356,11 +356,6 @@ export async function GET(req: NextRequest) {
       "User-Agent":
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     };
-    if (target.kind === "hitmo") {
-      baseHeaders.Referer = "https://rus.hitmotop.com/";
-    } else if (target.kind === "muzofond") {
-      baseHeaders.Referer = "https://muzofond.fm/";
-    }
     const rangeHeader = req.headers.get("range");
     if (rangeHeader && mode !== "download") {
       baseHeaders.Range = rangeHeader;
@@ -371,6 +366,15 @@ export async function GET(req: NextRequest) {
     for (let hop = 0; hop < 4; hop++) {
       if (!isSafeAudioHost(curUrl)) {
         throw new Error("blocked_redirect");
+      }
+      if (target.kind === "hitmo") {
+        try {
+          baseHeaders.Referer = `${new URL(curUrl).origin}/`;
+        } catch {
+          baseHeaders.Referer = "https://eu.hitmotop.com/";
+        }
+      } else if (target.kind === "muzofond") {
+        baseHeaders.Referer = "https://muzofond.fm/";
       }
       const res = await fetch(curUrl, {
         headers: baseHeaders,

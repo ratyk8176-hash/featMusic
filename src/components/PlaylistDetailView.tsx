@@ -196,11 +196,13 @@ export function PlaylistDetailView({
         meta: "1",
       });
       fetch(`/api/search?${params.toString()}`, { signal: ctrl.signal })
-        .then((r) => r.json())
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((data: SearchResponse) => {
           setAdderResults((data.tracks || []).slice(0, 8));
         })
-        .catch(() => {})
+        .catch(() => {
+          if (!ctrl.signal.aborted) setAdderResults([]);
+        })
         .finally(() => {
           if (!ctrl.signal.aborted) setAdderLoading(false);
         });
@@ -470,7 +472,7 @@ export function PlaylistDetailView({
                   <button
                     type="button"
                     onClick={() => onPlayList(hydratedTracks[0], hydratedTracks)}
-                    className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_22px_-8px_rgba(255,90,31,0.7)] hover:brightness-110"
+                    className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_22px_-8px_rgba(var(--tint-rgb),0.7)] hover:brightness-110"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
                     Слушать
