@@ -1,18 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { EqSettings, StemMixerSettings, StreamResolution, Track } from "@/lib/types";
+import type { AudioFxSettings, EqSettings, StreamResolution, Track, VibeMode } from "@/lib/types";
 import { localProvider } from "@/lib/audio/providers/local";
-import { createStemMixer, type StemMixerGraph } from "@/lib/audio/vocal-isolator";
 import {
+  DEFAULT_AUDIO_FX,
   DEFAULT_EQ,
-  DEFAULT_STEMS,
+  loadAudioFxSettings,
   loadEqSettings,
   loadPlayerState,
-  loadStemMixerSettings,
+  saveAudioFxSettings,
   saveEqSettings,
   savePlayerState,
-  saveStemMixerSettings,
 } from "@/lib/db";
 import { clamp, normalizeText } from "@/lib/utils";
 
@@ -58,8 +57,9 @@ export interface AudioEngineState {
   playbackRate: number;
   crossfadeSeconds: number;
   eq: EqSettings;
-  stemMixer: StemMixerSettings;
-  stemEngineMode: "stft-worklet" | "lr4-ms";
+  audioFx: AudioFxSettings;
+  loopA: number | null;
+  loopB: number | null;
   sleepMode: SleepMode;
   sleepRemainingSec: number | null;
   error: string | null;
@@ -76,8 +76,37 @@ export interface AudioEngineState {
   setPlaybackRate: (rate: number) => void;
   setCrossfadeSeconds: (sec: number) => void;
   setEq: (next: EqSettings) => void;
-  setStemMixer: (next: StemMixerSettings) => void;
+  setAudioFx: (next: AudioFxSettings) => void;
+  applyVibeMode: (mode: VibeMode) => void;
+  setLoopPointA: (sec?: number) => void;
+  setLoopPointB: (sec?: number) => void;
+  clearLoop: () => void;
   setSleepMode: (mode: SleepMode) => void;
+}
+
+const VIBE_PRESETS: Record<VibeMode, { rate: number; reverb: number; pitchLinked: boolean }> = {
+  normal: { rate: 1, reverb: 0, pitchLinked: false },
+  "sped-up": { rate: 1.24, reverb: 0, pitchLinked: true },
+  slowed: { rate: 0.82, reverb: 0.42, pitchLinked: true },
+  nightcore: { rate: 1.32, reverb: 0.08, pitchLinked: true },
+};
+
+function createReverbImpulse(ctx: AudioContext, durationSec = 2.3, decay = 2.6): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * durationSec);
+  const impulse = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.pow(1 - t, decay) * Math.min(1, i / (sr * 0.015));
+      const white = Math.random() * 2 - 1;
+      last = last * 0.55 + white * 0.45;
+      data[i] = last * env * 0.85;
+    }
+  }
+  return impulse;
 }
 
 interface Deck {
@@ -252,20 +281,23 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [crossfadeSeconds, setCrossfadeSeconds] = useState(options.crossfadeSeconds ?? 3);
   const [eq, setEqState] = useState<EqSettings>(DEFAULT_EQ);
-  const [stemMixer, setStemMixerState] = useState<StemMixerSettings>(DEFAULT_STEMS);
-  const [stemEngineMode, setStemEngineMode] = useState<"stft-worklet" | "lr4-ms">("lr4-ms");
+  const [audioFx, setAudioFxState] = useState<AudioFxSettings>(DEFAULT_AUDIO_FX);
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
   const [sleepMode, setSleepModeState] = useState<SleepMode>("off");
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRealSpectrum, setIsRealSpectrum] = useState(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const subCutNodeRef = useRef<BiquadFilterNode | null>(null);
   const preampNodeRef = useRef<GainNode | null>(null);
   const eqNodesRef = useRef<BiquadFilterNode[]>([]);
   const loudnessLowRef = useRef<BiquadFilterNode | null>(null);
   const loudnessHighRef = useRef<BiquadFilterNode | null>(null);
+  const reverbDryRef = useRef<GainNode | null>(null);
+  const reverbWetRef = useRef<GainNode | null>(null);
   const msSideGainRef = useRef<GainNode | null>(null);
-  const stemMixerRef = useRef<StemMixerGraph | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const corsDecksRef = useRef<[Deck, Deck] | null>(null);
   const remoteDecksRef = useRef<[Deck, Deck] | null>(null);
@@ -293,7 +325,9 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
   const mutedRef = useRef(muted);
   const rateRef = useRef(playbackRate);
   const eqRef = useRef<EqSettings>(eq);
-  const stemSettingsRef = useRef<StemMixerSettings>(stemMixer);
+  const audioFxRef = useRef<AudioFxSettings>(audioFx);
+  const loopARef = useRef<number | null>(null);
+  const loopBRef = useRef<number | null>(null);
   const crossfadeRef = useRef(crossfadeSeconds);
   const prioritizeFullRef = useRef(prioritizeFullTracks);
   const autoSkipRef = useRef(autoSkipErrors);
@@ -337,17 +371,24 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     const savedEq = loadEqSettings();
     setEqState(savedEq);
     eqRef.current = savedEq;
-    const savedStems = loadStemMixerSettings();
-    setStemMixerState(savedStems);
-    stemSettingsRef.current = savedStems;
+    const savedFx = loadAudioFxSettings();
+    setAudioFxState(savedFx);
+    audioFxRef.current = savedFx;
+    if (savedFx.mode !== "normal") {
+      const vp = VIBE_PRESETS[savedFx.mode];
+      setPlaybackRateState(vp.rate);
+      rateRef.current = vp.rate;
+    }
   }, []);
 
+  useEffect(() => { loopARef.current = loopA; }, [loopA]);
+  useEffect(() => { loopBRef.current = loopB; }, [loopB]);
   useEffect(() => { volumeRef.current = volume; }, [volume]);
   useEffect(() => { mutedRef.current = muted; }, [muted]);
   useEffect(() => {
     rateRef.current = playbackRate;
     if (activeDeckRef.current) {
-      activeDeckRef.current.el.playbackRate = playbackRate;
+      applyPlaybackRate(activeDeckRef.current.el, playbackRate, !audioFxRef.current.pitchLinked);
     }
   }, [playbackRate]);
   useEffect(() => { crossfadeRef.current = crossfadeSeconds; }, [crossfadeSeconds]);
@@ -391,6 +432,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
       }
     };
 
+    setParam(subCutNodeRef.current?.frequency, !bypassed && eq.subCut ? 32 : 10);
     setParam(preampNodeRef.current?.gain, dbToLinear(targetPreampDb));
     setParam(loudnessLowRef.current?.gain, loudLowDb);
     setParam(loudnessHighRef.current?.gain, loudHighDb);
@@ -406,14 +448,21 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     }
   }, [eq, volume, muted]);
 
-  // Синхронизируем STFT / LR4 стем-микшер
+  // Синхронизируем Slowed+Reverb / Sped Up / Nightcore + preservesPitch
   useEffect(() => {
-    stemSettingsRef.current = stemMixer;
-    const mixer = stemMixerRef.current;
+    audioFxRef.current = audioFx;
     const ctx = audioCtxRef.current;
-    if (!mixer || !ctx) return;
-    mixer.apply(stemMixer, ctx.currentTime);
-  }, [stemMixer]);
+    const wet = clamp(audioFx.reverb || 0, 0, 1);
+    const dryGain = 1 - wet * 0.25;
+    const wetGain = wet * 0.65;
+    if (ctx) {
+      reverbDryRef.current?.gain.setTargetAtTime(dryGain, ctx.currentTime, 0.04);
+      reverbWetRef.current?.gain.setTargetAtTime(wetGain, ctx.currentTime, 0.04);
+    }
+    if (activeDeckRef.current) {
+      applyPlaybackRate(activeDeckRef.current.el, rateRef.current, !audioFx.pitchLinked);
+    }
+  }, [audioFx]);
 
   // Таймер сна
   useEffect(() => {
@@ -457,11 +506,11 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     }
   };
 
-  const applyPlaybackRate = (el: HTMLAudioElement, rate: number) => {
+  const applyPlaybackRate = (el: HTMLAudioElement, rate: number, keepPitch = false) => {
     el.playbackRate = rate;
     const withPitch = el as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
-    if ("preservesPitch" in withPitch) withPitch.preservesPitch = true;
-    if ("webkitPreservesPitch" in withPitch) withPitch.webkitPreservesPitch = true;
+    if ("preservesPitch" in withPitch) withPitch.preservesPitch = keepPitch;
+    if ("webkitPreservesPitch" in withPitch) withPitch.webkitPreservesPitch = keepPitch;
   };
 
   const ensureDecks = useCallback(() => {
@@ -481,12 +530,13 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (Ctx) {
-        const ctx = new Ctx();
+        const ctx = new Ctx({ latencyHint: "playback" });
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 128;
         analyser.smoothingTimeConstant = 0.8;
 
-        // Цепочка: Deck -> Preamp -> 10-band ISO EQ (Q=√2) -> ISO 226 Loudness -> STFT Stem Separator -> M/S Stereo Width -> Brickwall Limiter -> Analyser -> Out
+        // Чистая студийная цепочка (без Stem DSP):
+        // Deck -> Sub-Cut 30Hz -> Preamp -> 10-band ISO EQ -> ISO 226 Loudness -> Convolver Reverb -> M/S Width -> Brickwall Limiter -> Analyser -> Out
         const curEq = eqRef.current;
         const bypassed = Boolean(curEq.bypass);
         const quietness = clamp(1 - (mutedRef.current ? 0 : volumeRef.current), 0, 1);
@@ -504,6 +554,11 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
           ? -clamp(maxPeak, 0, 12)
           : clamp(curEq.preamp || 0, -12, 12);
 
+        const subCut = ctx.createBiquadFilter();
+        subCut.type = "highpass";
+        subCut.frequency.value = !bypassed && curEq.subCut ? 32 : 10;
+        subCut.Q.value = Math.SQRT1_2;
+
         const preamp = ctx.createGain();
         preamp.gain.value = dbToLinear(initPreampDb);
 
@@ -511,7 +566,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
           const f = ctx.createBiquadFilter();
           f.type = b.type;
           f.frequency.value = b.freq;
-          f.Q.value = Math.SQRT2; // 1.414 — точная 1-октавная ширина ISO
+          f.Q.value = Math.SQRT2;
           f.gain.value = bypassed ? 0 : clamp(curEq.gains[idx] || 0, -15, 15);
           return f;
         });
@@ -526,6 +581,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         loudnessHigh.frequency.value = 10000;
         loudnessHigh.gain.value = loudHighDb;
 
+        subCut.connect(preamp);
         preamp.connect(filters[0]);
         for (let i = 0; i < filters.length - 1; i++) {
           filters[i].connect(filters[i + 1]);
@@ -533,11 +589,25 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         filters[filters.length - 1].connect(loudnessLow);
         loudnessLow.connect(loudnessHigh);
 
-        const stemGraph = createStemMixer(ctx);
-        stemGraph.apply(stemSettingsRef.current, ctx.currentTime);
-        loudnessHigh.connect(stemGraph.input);
+        const reverbDry = ctx.createGain();
+        const reverbWet = ctx.createGain();
+        const fxWetInit = clamp(audioFxRef.current.reverb || 0, 0, 1);
+        reverbDry.gain.value = 1 - fxWetInit * 0.25;
+        reverbWet.gain.value = fxWetInit * 0.65;
+        const convolver = ctx.createConvolver();
+        convolver.buffer = createReverbImpulse(ctx, 2.3, 2.6);
+        const reverbLpf = ctx.createBiquadFilter();
+        reverbLpf.type = "lowpass";
+        reverbLpf.frequency.value = 5600;
+        const reverbSum = ctx.createGain();
 
-        // Точная Mid/Side матрица ширины стереобазы (0 = моно, 1 = оригинал, 2 = расширенное стерео)
+        loudnessHigh.connect(reverbDry);
+        reverbDry.connect(reverbSum);
+        loudnessHigh.connect(convolver);
+        convolver.connect(reverbLpf);
+        reverbLpf.connect(reverbWet);
+        reverbWet.connect(reverbSum);
+
         const splitter = ctx.createChannelSplitter(2);
         splitter.channelCount = 2;
         splitter.channelCountMode = "explicit";
@@ -559,7 +629,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
 
         const merger = ctx.createChannelMerger(2);
 
-        stemGraph.output.connect(splitter);
+        reverbSum.connect(splitter);
         splitter.connect(lToMid, 0);
         splitter.connect(rToMid, 1);
         splitter.connect(lToSide, 0);
@@ -586,19 +656,16 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         limiter.connect(analyser);
         analyser.connect(ctx.destination);
 
+        subCutNodeRef.current = subCut;
         preampNodeRef.current = preamp;
         eqNodesRef.current = filters;
         loudnessLowRef.current = loudnessLow;
         loudnessHighRef.current = loudnessHigh;
+        reverbDryRef.current = reverbDry;
+        reverbWetRef.current = reverbWet;
         msSideGainRef.current = sideGain;
-        stemMixerRef.current = stemGraph;
         audioCtxRef.current = ctx;
         analyserRef.current = analyser;
-
-        // Подключаем реальный STFT Azimuth/Center-Pan AudioWorklet (при отказе останется LR4 M/S)
-        void stemGraph.attachWorklet(ctx).then((ok) => {
-          if (ok) setStemEngineMode("stft-worklet");
-        });
 
         const makeCors = (): Deck => {
           const el = new Audio();
@@ -608,7 +675,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
           const gainNode = ctx.createGain();
           gainNode.gain.value = 1;
           sourceNode.connect(gainNode);
-          gainNode.connect(preamp);
+          gainNode.connect(subCut);
           return { el, isCors: true, sourceNode, gainNode };
         };
         corsDecksRef.current = [makeCors(), makeCors()];
@@ -647,6 +714,14 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
         const dur =
           Number.isFinite(el.duration) && el.duration > 0 ? el.duration : track.duration || 0;
         if (dur > 0) setDuration(dur);
+
+        const la = loopARef.current;
+        const lb = loopBRef.current;
+        if (la !== null && lb !== null && lb > la + 0.4 && el.currentTime >= lb && !el.seeking) {
+          el.currentTime = la;
+          setCurrentTime(la);
+          return;
+        }
 
         const cf = crossfadeRef.current;
         if (
@@ -716,7 +791,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
               setIsPreview(false);
               setIsRealSpectrum(Boolean(altRes.canAnalyzeCors && corsPair));
               altDeck.el.src = altRes.url;
-              applyPlaybackRate(altDeck.el, rateRef.current);
+              applyPlaybackRate(altDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
               applyDeckVolume(altDeck, getEffectiveVolume());
               attachListeners(altDeck, track);
               activeDeckRef.current = altDeck;
@@ -729,7 +804,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
                 const fallbackDeck = pair[0] === deck ? pair[1] : pair[0];
                 unloadDeck(deck);
                 fallbackDeck.el.src = track.previewUrl;
-                applyPlaybackRate(fallbackDeck.el, rateRef.current);
+                applyPlaybackRate(fallbackDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
                 activeStreamKindRef.current = track.source === "deezer" ? "deezer-preview" : "itunes-preview";
                 setStreamKind(activeStreamKindRef.current);
                 setIsPreview(true);
@@ -762,7 +837,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
             const fallbackDeck = pair[0] === deck ? pair[1] : pair[0];
             unloadDeck(deck);
             fallbackDeck.el.src = track.previewUrl;
-            applyPlaybackRate(fallbackDeck.el, rateRef.current);
+            applyPlaybackRate(fallbackDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
             activeStreamKindRef.current = track.source === "deezer" ? "deezer-preview" : "itunes-preview";
             setStreamKind(activeStreamKindRef.current);
             setIsPreview(true);
@@ -847,6 +922,8 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
       setCurrentTrack(track);
       setCurrentTime(0);
       setDuration(track.duration || 0);
+      setLoopA(null);
+      setLoopB(null);
       endedFiredForRef.current = null;
       crossfadeTriggeredForRef.current = null;
       triedAltForRef.current.delete(track.id);
@@ -898,7 +975,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
       stopFade();
 
       nextDeck.el.src = resolution.url;
-      applyPlaybackRate(nextDeck.el, rateRef.current);
+      applyPlaybackRate(nextDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
       attachListeners(nextDeck, track);
 
       const isHidden = typeof document !== "undefined" && document.hidden;
@@ -940,7 +1017,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
               const altDeck = pickNextDeck(altCors, prevDeck);
               unloadDeck(nextDeck);
               altDeck.el.src = altRes.url;
-              applyPlaybackRate(altDeck.el, rateRef.current);
+              applyPlaybackRate(altDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
               applyDeckVolume(altDeck, targetVol);
               attachListeners(altDeck, track);
               activeDeckRef.current = altDeck;
@@ -963,7 +1040,7 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
 
             const fallbackDeck = pickNextDeck(false, prevDeck);
             fallbackDeck.el.src = track.previewUrl;
-            applyPlaybackRate(fallbackDeck.el, rateRef.current);
+            applyPlaybackRate(fallbackDeck.el, rateRef.current, !audioFxRef.current.pitchLinked);
             activeStreamKindRef.current = track.source === "deezer" ? "deezer-preview" : "itunes-preview";
             setStreamKind(activeStreamKindRef.current);
             setIsPreview(true);
@@ -1130,7 +1207,9 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
       const clamped = clamp(rate, 0.5, 2);
       setPlaybackRateState(clamped);
       rateRef.current = clamped;
-      if (activeDeckRef.current) applyPlaybackRate(activeDeckRef.current.el, clamped);
+      if (activeDeckRef.current) {
+        applyPlaybackRate(activeDeckRef.current.el, clamped, !audioFxRef.current.pitchLinked);
+      }
       persistPlayerState(volumeRef.current, clamped, currentTrack, true);
     },
     [currentTrack, persistPlayerState]
@@ -1141,9 +1220,53 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     saveEqSettings(next);
   }, []);
 
-  const setStemMixer = useCallback((next: StemMixerSettings) => {
-    setStemMixerState(next);
-    saveStemMixerSettings(next);
+  const setAudioFx = useCallback((next: AudioFxSettings) => {
+    setAudioFxState(next);
+    audioFxRef.current = next;
+    saveAudioFxSettings(next);
+    if (activeDeckRef.current) {
+      applyPlaybackRate(activeDeckRef.current.el, rateRef.current, !next.pitchLinked);
+    }
+  }, []);
+
+  const applyVibeMode = useCallback(
+    (mode: VibeMode) => {
+      const vp = VIBE_PRESETS[mode];
+      const nextFx: AudioFxSettings = {
+        mode,
+        pitchLinked: vp.pitchLinked,
+        reverb: vp.reverb,
+      };
+      setAudioFxState(nextFx);
+      audioFxRef.current = nextFx;
+      saveAudioFxSettings(nextFx);
+      setPlaybackRateState(vp.rate);
+      rateRef.current = vp.rate;
+      if (activeDeckRef.current) {
+        applyPlaybackRate(activeDeckRef.current.el, vp.rate, !vp.pitchLinked);
+      }
+      persistPlayerState(volumeRef.current, vp.rate, currentTrack, true);
+    },
+    [currentTrack, persistPlayerState]
+  );
+
+  const setLoopPointA = useCallback((sec?: number) => {
+    const val = typeof sec === "number" ? sec : getCurrentTime();
+    const clean = Math.max(0, Number(val.toFixed(1)));
+    setLoopA(clean);
+    if (loopBRef.current !== null && loopBRef.current <= clean + 0.4) setLoopB(null);
+  }, [getCurrentTime]);
+
+  const setLoopPointB = useCallback((sec?: number) => {
+    const val = typeof sec === "number" ? sec : getCurrentTime();
+    const clean = Math.max(0, Number(val.toFixed(1)));
+    if (loopARef.current === null) setLoopA(0);
+    if (clean > (loopARef.current ?? 0) + 0.4) setLoopB(clean);
+  }, [getCurrentTime]);
+
+  const clearLoop = useCallback(() => {
+    setLoopA(null);
+    setLoopB(null);
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -1236,8 +1359,9 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     playbackRate,
     crossfadeSeconds,
     eq,
-    stemMixer,
-    stemEngineMode,
+    audioFx,
+    loopA,
+    loopB,
     sleepMode,
     sleepRemainingSec,
     error,
@@ -1254,7 +1378,11 @@ export function useAudioEngine(options: AudioEngineOptions = {}): AudioEngineSta
     setPlaybackRate,
     setCrossfadeSeconds,
     setEq,
-    setStemMixer,
+    setAudioFx,
+    applyVibeMode,
+    setLoopPointA,
+    setLoopPointB,
+    clearLoop,
     setSleepMode,
   };
 }

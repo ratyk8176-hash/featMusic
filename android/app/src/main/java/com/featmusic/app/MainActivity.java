@@ -27,8 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Автономное Android-приложение featMusic (без серверов и ввода URL).
- * Встроенный Braun Hi-Fi UI (assets/index.html) + нативный HTTP API + фоновый MediaPlayer.
+ * Автономное Android-приложение featMusic на Google Media3 ExoPlayer + OkHttp 4 + DynamicsProcessing.
  */
 public class MainActivity extends Activity {
     private static final int BG_COLOR = Color.parseColor("#121210");
@@ -52,28 +51,13 @@ public class MainActivity extends Activity {
                             + playing + "," + loading + "," + posMs + "," + durMs + ","
                             + quote(sourceKind) + "," + isPreview + ")");
                 }
-
-                @Override
-                public void onEnded() {
-                    emitJs("window.__FM_NEXT && window.__FM_NEXT(true)");
-                }
-
-                @Override
-                public void onNext() {
-                    emitJs("window.__FM_NEXT && window.__FM_NEXT(false)");
-                }
-
-                @Override
-                public void onPrev() {
-                    emitJs("window.__FM_PREV && window.__FM_PREV()");
-                }
-
-                @Override
-                public void onError(String message) {
-                    emitJs("window.__FM_ERROR && window.__FM_ERROR(" + quote(message) + ")");
-                }
+                @Override public void onEnded() { emitJs("window.__FM_NEXT && window.__FM_NEXT(true)"); }
+                @Override public void onNext() { emitJs("window.__FM_NEXT && window.__FM_NEXT(false)"); }
+                @Override public void onPrev() { emitJs("window.__FM_PREV && window.__FM_PREV()"); }
+                @Override public void onError(String message) { emitJs("window.__FM_ERROR && window.__FM_ERROR(" + quote(message) + ")"); }
+                @Override public void onSleepTick(int remSec) { emitJs("window.__FM_SLEEP_TICK && window.__FM_SLEEP_TICK(" + remSec + ")"); }
             });
-            emitJs("window.__FM_SERVICE_READY && window.__FM_SERVICE_READY()");
+            emitJs("window.__FM_SERVICE_READY && window.__FM_SERVICE_READY(" + quote(service.getEngineInfo()) + ")");
         }
 
         @Override
@@ -92,17 +76,13 @@ public class MainActivity extends Activity {
         w.setNavigationBarColor(BG_COLOR);
 
         if (Build.VERSION.SDK_INT >= 33) {
-            try {
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-            } catch (Exception ignored) {}
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1); } catch (Exception ignored) {}
         }
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         Intent svcIntent = new Intent(this, PlaybackService.class);
-        try {
-            startService(svcIntent);
-        } catch (Exception ignored) {}
+        try { startService(svcIntent); } catch (Exception ignored) {}
         bindService(svcIntent, conn, BIND_AUTO_CREATE);
 
         webView = new WebView(this);
@@ -127,9 +107,7 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (uri != null && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    } catch (Exception ignored) {}
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                     return true;
                 }
                 return false;
@@ -145,9 +123,7 @@ public class MainActivity extends Activity {
         if (webView == null) return;
         runOnUiThread(() -> {
             if (webView != null) {
-                try {
-                    webView.evaluateJavascript(code, null);
-                } catch (Exception ignored) {}
+                try { webView.evaluateJavascript(code, null); } catch (Exception ignored) {}
             }
         });
     }
@@ -230,60 +206,70 @@ public class MainActivity extends Activity {
             bg.execute(() -> ApiClient.resolveFullStream(artist, title, expectedDur, ""));
         }
 
-        @JavascriptInterface
-        public void togglePlay() {
-            if (service != null) runOnUiThread(() -> service.togglePlay());
-        }
-
-        @JavascriptInterface
-        public void pause() {
-            if (service != null) runOnUiThread(() -> service.pause());
-        }
-
-        @JavascriptInterface
-        public void seekTo(int ms) {
-            if (service != null) runOnUiThread(() -> service.seekTo(ms));
-        }
+        @JavascriptInterface public void togglePlay() { if (service != null) service.togglePlay(); }
+        @JavascriptInterface public void pause() { if (service != null) service.pause(); }
+        @JavascriptInterface public void seekTo(int ms) { if (service != null) service.seekTo(ms); }
 
         @JavascriptInterface
         public void setSpeed(float speed) {
-            if (service != null) runOnUiThread(() -> service.setSpeed(speed));
+            if (service != null) service.setAudioFx(speed, 1.0f, 0.0f);
         }
 
         @JavascriptInterface
-        public void setEq(String gainsJson) {
+        public void setAudioFx(float speed, float pitch, float reverb) {
+            if (service != null) service.setAudioFx(speed, pitch, reverb);
+        }
+
+        @JavascriptInterface
+        public void setEq10(String gainsJson, float preampDb, boolean autoPreamp, boolean subCut, boolean bypass) {
             PlaybackService svc = service;
             if (svc == null) return;
             try {
                 JSONArray arr = new JSONArray(gainsJson);
-                short[] mb = new short[arr.length()];
-                for (int i = 0; i < arr.length(); i++) {
-                    mb[i] = (short) Math.round(arr.optDouble(i, 0) * 100.0);
-                }
-                runOnUiThread(() -> svc.applyEq(mb));
+                float[] g = new float[10];
+                for (int i = 0; i < 10; i++) g[i] = (float) arr.optDouble(i, 0.0);
+                svc.setEq10(g, preampDb, autoPreamp, subCut, bypass);
             } catch (Exception ignored) {}
         }
 
         @JavascriptInterface
-        public int getCurrentPositionMs() {
-            return service != null ? service.getCurrentPositionMs() : 0;
+        public void setLoop(int aMs, int bMs) {
+            if (service != null) service.setLoopPoints(aMs, bMs);
         }
 
         @JavascriptInterface
-        public int getDurationMs() {
-            return service != null ? service.getDurationMs() : 0;
+        public void setSleepTimer(int seconds, boolean trackEnd) {
+            if (service != null) service.setSleepTimer(seconds, trackEnd);
         }
 
         @JavascriptInterface
-        public boolean isPlaying() {
-            return service != null && service.isPlaying();
+        public int getCurrentPositionMs() { return service != null ? service.getCurrentPositionMs() : 0; }
+
+        @JavascriptInterface
+        public int getDurationMs() { return service != null ? service.getDurationMs() : 0; }
+
+        @JavascriptInterface
+        public boolean isPlaying() { return service != null && service.isPlaying(); }
+
+        @JavascriptInterface
+        public String getEngineInfo() { return service != null ? service.getEngineInfo() : "ExoPlayer 1.4 · OkHttp 4"; }
+
+        @JavascriptInterface
+        public void shareText(String subject, String text) {
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, subject == null ? "featMusic" : subject);
+                    send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                    startActivity(Intent.createChooser(send, "Поделиться"));
+                } catch (Exception ignored) {}
+            });
         }
 
         @JavascriptInterface
         public void saveData(String key, String value) {
-            if (key != null && value != null) {
-                prefs.edit().putString(key, value).apply();
-            }
+            if (key != null && value != null) prefs.edit().putString(key, value).apply();
         }
 
         @JavascriptInterface
@@ -291,47 +277,23 @@ public class MainActivity extends Activity {
             return key == null ? "" : prefs.getString(key, "");
         }
 
-        @JavascriptInterface
-        public void minimizeApp() {
-            runOnUiThread(() -> moveTaskToBack(true));
-        }
-
-        @JavascriptInterface
-        public void exitApp() {
-            runOnUiThread(() -> finish());
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        // Музыка и таймеры продолжают работать в фоне через PlaybackService.
+        @JavascriptInterface public void minimizeApp() { runOnUiThread(() -> moveTaskToBack(true)); }
+        @JavascriptInterface public void exitApp() { runOnUiThread(() -> finish()); }
     }
 
     @Override
     public void onBackPressed() {
-        if (webView == null) {
-            moveTaskToBack(true);
-            return;
-        }
+        if (webView == null) { moveTaskToBack(true); return; }
         webView.evaluateJavascript("window.__FM_BACK ? window.__FM_BACK() : false", value -> {
-            if (!"true".equals(value)) {
-                moveTaskToBack(true);
-            }
+            if (!"true".equals(value)) moveTaskToBack(true);
         });
     }
 
     @Override
     protected void onDestroy() {
-        if (bound) {
-            try { unbindService(conn); } catch (Exception ignored) {}
-            bound = false;
-        }
+        if (bound) { try { unbindService(conn); } catch (Exception ignored) {} bound = false; }
         bg.shutdownNow();
-        if (webView != null) {
-            webView.destroy();
-            webView = null;
-        }
+        if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
     }
 }

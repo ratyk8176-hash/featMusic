@@ -16,7 +16,6 @@ import {
   Repeat,
   Repeat1,
   Maximize2,
-  Mic2,
   Sliders,
 } from "lucide-react";
 import type { RepeatMode, StreamResolution, Track } from "@/lib/types";
@@ -36,7 +35,7 @@ interface PlayerBarProps {
   shuffle: boolean;
   repeat: RepeatMode;
   sleepRemainingSec: number | null;
-  stemActive?: boolean;
+  vibeLabel?: string | null;
   isLiked: boolean;
   lyricsOpen: boolean;
   queueOpen: boolean;
@@ -54,7 +53,6 @@ interface PlayerBarProps {
   onToggleLike: () => void;
   onToggleLyrics: () => void;
   onToggleQueue: () => void;
-  onToggleVocal?: () => void;
   onExpandNowPlaying: () => void;
   onOpenArtist?: (artistId: string) => void;
   onSearchArtist?: (artistName: string) => void;
@@ -97,7 +95,7 @@ export function PlayerBar({
   shuffle,
   repeat,
   sleepRemainingSec,
-  stemActive = false,
+  vibeLabel = null,
   isLiked,
   lyricsOpen,
   queueOpen,
@@ -115,7 +113,6 @@ export function PlayerBar({
   onToggleLike,
   onToggleLyrics,
   onToggleQueue,
-  onToggleVocal,
   onExpandNowPlaying,
   onOpenArtist,
   onSearchArtist,
@@ -419,20 +416,14 @@ export function PlayerBar({
             bpm={track?.bpm}
           />
 
-          {onToggleVocal && (
+          {vibeLabel && (
             <button
               type="button"
-              disabled={!track}
-              onClick={onToggleVocal}
-              className={`flex h-8 w-8 items-center justify-center rounded-sm hairline-box transition-colors disabled:opacity-30 ${
-                stemActive
-                  ? "bg-accent/15 border-accent/60 text-accent"
-                  : "bg-bg text-ink-muted hover:text-ink"
-              }`}
-              title="Стем-микшер: Весь микс / Только голос / Без голоса (полные ручные ползунки в EQ)"
-              aria-label="Стем-микшер"
+              onClick={onExpandNowPlaying}
+              className="hidden sm:inline-flex items-center rounded-sm bg-accent/15 border border-accent/40 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.06em] text-accent"
+              title="Активный режим воспроизведения — открыть настройки"
             >
-              <Mic2 className="h-3.5 w-3.5" />
+              {vibeLabel}
             </button>
           )}
 

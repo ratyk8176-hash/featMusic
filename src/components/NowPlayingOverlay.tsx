@@ -17,11 +17,12 @@ import {
   Radio,
 } from "lucide-react";
 import type {
+  AudioFxSettings,
   EqSettings,
   RepeatMode,
-  StemMixerSettings,
   StreamResolution,
   Track,
+  VibeMode,
 } from "@/lib/types";
 import type { SleepMode } from "@/hooks/useAudioEngine";
 import { formatTime } from "@/lib/utils";
@@ -49,8 +50,9 @@ interface NowPlayingOverlayProps {
   repeat: RepeatMode;
   isLiked: boolean;
   eq: EqSettings;
-  stemMixer: StemMixerSettings;
-  stemEngineMode?: "stft-worklet" | "lr4-ms";
+  audioFx: AudioFxSettings;
+  loopA: number | null;
+  loopB: number | null;
   sleepMode: SleepMode;
   sleepRemainingSec: number | null;
   onClose: () => void;
@@ -63,7 +65,11 @@ interface NowPlayingOverlayProps {
   onToggleLike: () => void;
   onPlaybackRateChange: (rate: number) => void;
   onEqChange: (next: EqSettings) => void;
-  onStemMixerChange: (next: StemMixerSettings) => void;
+  onAudioFxChange: (next: AudioFxSettings) => void;
+  onApplyVibeMode: (mode: VibeMode) => void;
+  onSetLoopA: () => void;
+  onSetLoopB: () => void;
+  onClearLoop: () => void;
   onSleepChange: (mode: SleepMode) => void;
   onSaveOffline: (track: Track) => void;
   onPlayQueueTrack: (track: Track) => void;
@@ -120,8 +126,9 @@ export function NowPlayingOverlay({
   repeat,
   isLiked,
   eq,
-  stemMixer,
-  stemEngineMode,
+  audioFx,
+  loopA,
+  loopB,
   sleepMode,
   sleepRemainingSec,
   onClose,
@@ -134,7 +141,11 @@ export function NowPlayingOverlay({
   onToggleLike,
   onPlaybackRateChange,
   onEqChange,
-  onStemMixerChange,
+  onAudioFxChange,
+  onApplyVibeMode,
+  onSetLoopA,
+  onSetLoopB,
+  onClearLoop,
   onSleepChange,
   onSaveOffline,
   onPlayQueueTrack,
@@ -419,30 +430,125 @@ export function NowPlayingOverlay({
                   </button>
                 </div>
 
-                {/* Скорость и таймер сна */}
+                {/* Версия трека (Оригинал / Sped Up / Slowed + Reverb / Nightcore) + A-B Loop + Сон */}
                 <div className="space-y-3 rounded-md bg-surface/75 p-3.5 hairline-box">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
-                      Скорость
-                    </span>
-                    <div className="flex gap-1">
-                      {SPEEDS.map((sp) => (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
+                        Версия трека
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onAudioFxChange({ ...audioFx, pitchLinked: !audioFx.pitchLinked })}
+                        className={`rounded-sm px-1.5 py-0.5 font-mono text-[9.5px] hairline-box ${
+                          audioFx.pitchLinked
+                            ? "border-accent/45 bg-accent/15 text-accent"
+                            : "bg-bg text-ink-muted"
+                        }`}
+                        title="Связка высоты тона со скоростью (как на виниле / TikTok Sped Up и Slowed)"
+                      >
+                        {audioFx.pitchLinked ? "Тон связан" : "Тон сохранён"}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(
+                        [
+                          { id: "normal", label: "Обычная" },
+                          { id: "sped-up", label: "Sped Up" },
+                          { id: "slowed", label: "Slowed+" },
+                          { id: "nightcore", label: "Nightcore" },
+                        ] as const
+                      ).map((vm) => (
                         <button
-                          key={sp}
+                          key={vm.id}
                           type="button"
-                          onClick={() => onPlaybackRateChange(sp)}
-                          className={`rounded-sm px-2 py-0.5 font-mono text-[10px] hairline-box ${
-                            playbackRate === sp
-                              ? "bg-accent text-ink border-accent"
+                          onClick={() => onApplyVibeMode(vm.id)}
+                          className={`rounded-sm px-1.5 py-1 font-mono text-[9.5px] hairline-box transition-colors ${
+                            audioFx.mode === vm.id
+                              ? "bg-accent text-ink border-accent font-semibold"
                               : "bg-bg text-ink-muted hover:text-ink"
                           }`}
                         >
-                          {sp}x
+                          {vm.label}
                         </button>
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
+
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-muted">
+                      Скорость
+                    </span>
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={1.6}
+                      step={0.02}
+                      value={playbackRate}
+                      onChange={(e) => onPlaybackRateChange(Number(e.target.value))}
+                      className="braun-mini flex-1"
+                      style={{ ["--fill" as string]: `${Math.round(((playbackRate - 0.6) / 1.0) * 100)}%` }}
+                    />
+                    <span className="w-10 shrink-0 text-right font-mono text-[10px] text-ink">
+                      {playbackRate.toFixed(2)}x
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-muted">
+                      Reverb
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={audioFx.reverb}
+                      onChange={(e) => onAudioFxChange({ ...audioFx, reverb: Number(e.target.value) })}
+                      className="braun-mini flex-1"
+                      style={{ ["--fill" as string]: `${Math.round(audioFx.reverb * 100)}%` }}
+                    />
+                    <span className="w-10 shrink-0 text-right font-mono text-[10px] text-ink">
+                      {Math.round(audioFx.reverb * 100)}%
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-hairline">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">
+                      A–B Петля
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={onSetLoopA}
+                        className={`rounded-sm px-2 py-0.5 font-mono text-[10px] hairline-box ${
+                          loopA !== null ? "bg-accent/15 border-accent/50 text-accent" : "bg-bg text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        A{loopA !== null ? ` ${formatTime(loopA)}` : ""}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onSetLoopB}
+                        className={`rounded-sm px-2 py-0.5 font-mono text-[10px] hairline-box ${
+                          loopB !== null ? "bg-accent/15 border-accent/50 text-accent" : "bg-bg text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        B{loopB !== null ? ` ${formatTime(loopB)}` : ""}
+                      </button>
+                      {(loopA !== null || loopB !== null) && (
+                        <button
+                          type="button"
+                          onClick={onClearLoop}
+                          className="rounded-sm px-1.5 py-0.5 font-mono text-[10px] bg-bg text-ink-muted hairline-box hover:text-ink"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-hairline">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
                       <Timer className="h-3 w-3" />
                       Сон {sleepRemainingSec !== null ? `(${formatTime(sleepRemainingSec)})` : ""}
@@ -519,13 +625,10 @@ export function NowPlayingOverlay({
                       {tab === "eq" && (
                         <EqualizerPanel
                           eq={eq}
-                          stemMixer={stemMixer}
-                          stemEngineMode={stemEngineMode}
                           isActive={isRealSpectrum}
                           volume={volume}
                           muted={muted}
                           onChange={onEqChange}
-                          onStemChange={onStemMixerChange}
                         />
                       )}
                       {tab === "queue" && (

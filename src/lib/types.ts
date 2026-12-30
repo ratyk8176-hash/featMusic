@@ -24,11 +24,12 @@ export type EqPresetId =
   | "bright"
   | "night";
 
-export interface StemMixerSettings {
-  vocal: number; // 0..1.5 (1 = 100%)
-  drums: number; // 0..1.5 (бит и бас)
-  music: number; // 0..1.5 (музыка и инструменты)
-  focus?: number; // 0.2..0.95 (ширина/строгость центра в STFT AudioWorklet)
+export type VibeMode = "normal" | "sped-up" | "slowed" | "nightcore";
+
+export interface AudioFxSettings {
+  mode: VibeMode;
+  pitchLinked: boolean; // true = виниловая связка скорости и тона (настоящий Sped Up / Slowed)
+  reverb: number; // 0..1 (настоящая свёртка ConvolverNode на ПК / PresetReverb на Android)
 }
 
 export type EqGains10 = [
@@ -51,6 +52,7 @@ export interface EqSettings {
   bypass?: boolean; // A/B сравнение без потери настроек
   autoPreamp?: boolean; // Авто-компенсация уровня (как в Wavelet)
   loudness?: boolean; // Тонкомпенсация ISO 226 (бас и верх на тихой громкости)
+  subCut?: boolean; // Фильтр Sub-Cut 30 Гц (убирает гул/хрип на динамиках и наушниках)
   stereoWidth?: number; // 0..2 (1 = 100%, 0 = моно, 1.5..2 = расширение стереобазы как в Poweramp)
 }
 
@@ -61,6 +63,7 @@ export interface CustomEqPreset {
   gains: EqGains10;
   stereoWidth?: number;
   loudness?: boolean;
+  subCut?: boolean;
 }
 
 export interface Track {

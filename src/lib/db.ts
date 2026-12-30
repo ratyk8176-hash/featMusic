@@ -1,12 +1,12 @@
 import type {
   AppSettings,
+  AudioFxSettings,
   CustomEqPreset,
   EqPresetId,
   EqSettings,
   HistoryEntry,
   LocalAudioRecord,
   Playlist,
-  StemMixerSettings,
   Track,
 } from "./types";
 import { DEFAULT_COUNTRY, getCountryOption } from "./countries";
@@ -28,7 +28,7 @@ const LS_SETTINGS_KEY = "featmusic_settings_v2";
 const LS_EQ_KEY = "featmusic_eq_v1";
 const LS_EQ_CUSTOM_KEY = "featmusic_eq_custom_v1";
 const LS_LRC_OFFSETS_KEY = "featmusic_lrc_offsets_v1";
-const LS_VOCAL_KEY = "featmusic_vocal_v1";
+const LS_AUDIO_FX_KEY = "featmusic_audio_fx_v1";
 const LS_RECENT_SEARCHES_KEY = "featmusic_recent_searches_v1";
 const LS_PLAYER_KEY = "featmusic_player_v1";
 
@@ -206,6 +206,7 @@ export const DEFAULT_EQ: EqSettings = {
   bypass: false,
   autoPreamp: true,
   loudness: false,
+  subCut: false,
   stereoWidth: 1,
 };
 
@@ -258,6 +259,7 @@ export function loadEqSettings(): EqSettings {
       bypass: Boolean(parsed.bypass),
       autoPreamp: typeof parsed.autoPreamp === "boolean" ? parsed.autoPreamp : true,
       loudness: Boolean(parsed.loudness),
+      subCut: Boolean(parsed.subCut),
       stereoWidth,
     };
   } catch {
@@ -339,46 +341,36 @@ export function saveLyricsOffset(trackId: string, sec: number): void {
   }
 }
 
-/* ---------- СТЕМ-МИКШЕР (ГОЛОС / БИТ / МУЗЫКА) ---------- */
+/* ---------- ЭФФЕКТЫ: SPED UP / SLOWED + REVERB / NIGHTCORE ---------- */
 
-export const DEFAULT_STEMS: StemMixerSettings = {
-  vocal: 1,
-  drums: 1,
-  music: 1,
-  focus: 0.52,
+export const DEFAULT_AUDIO_FX: AudioFxSettings = {
+  mode: "normal",
+  pitchLinked: true,
+  reverb: 0,
 };
 
-export function isNeutralStems(s: StemMixerSettings): boolean {
-  return Math.abs(s.vocal - 1) < 0.02 && Math.abs(s.drums - 1) < 0.02 && Math.abs(s.music - 1) < 0.02;
-}
-
-export function loadStemMixerSettings(): StemMixerSettings {
-  if (!isBrowser()) return DEFAULT_STEMS;
+export function loadAudioFxSettings(): AudioFxSettings {
+  if (!isBrowser()) return DEFAULT_AUDIO_FX;
   try {
-    const raw = localStorage.getItem(LS_VOCAL_KEY);
-    if (!raw) return DEFAULT_STEMS;
-    const p = JSON.parse(raw) as Partial<StemMixerSettings>;
-    const clampVal = (x: unknown) =>
-      typeof x === "number" && Number.isFinite(x) ? Math.max(0, Math.min(1.5, x)) : 1;
-    const clampFocus = (x: unknown) =>
-      typeof x === "number" && Number.isFinite(x) ? Math.max(0.2, Math.min(0.95, x)) : 0.52;
-    if (typeof p.vocal !== "number" && typeof p.drums !== "number" && typeof p.music !== "number") {
-      return DEFAULT_STEMS;
-    }
+    const raw = localStorage.getItem(LS_AUDIO_FX_KEY);
+    if (!raw) return DEFAULT_AUDIO_FX;
+    const p = JSON.parse(raw) as Partial<AudioFxSettings>;
+    const validModes = ["normal", "sped-up", "slowed", "nightcore"];
+    const mode = p.mode && validModes.includes(p.mode) ? p.mode : "normal";
+    const reverb = typeof p.reverb === "number" && Number.isFinite(p.reverb) ? Math.max(0, Math.min(1, p.reverb)) : 0;
     return {
-      vocal: clampVal(p.vocal),
-      drums: clampVal(p.drums),
-      music: clampVal(p.music),
-      focus: clampFocus(p.focus),
+      mode,
+      pitchLinked: typeof p.pitchLinked === "boolean" ? p.pitchLinked : true,
+      reverb,
     };
   } catch {
-    return DEFAULT_STEMS;
+    return DEFAULT_AUDIO_FX;
   }
 }
 
-export function saveStemMixerSettings(next: StemMixerSettings): void {
+export function saveAudioFxSettings(next: AudioFxSettings): void {
   if (!isBrowser()) return;
-  mirrorToLocalStorage(LS_VOCAL_KEY, next);
+  mirrorToLocalStorage(LS_AUDIO_FX_KEY, next);
 }
 
 /* ---------- НЕДАВНИЕ ПОИСКИ ---------- */

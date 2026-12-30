@@ -10,7 +10,7 @@ android {
         applicationId "com.featmusic.app"
         minSdk 24
         targetSdk 34
-        versionCode 3
+        versionCode 4
         versionName "1.0.0"
     }
 
@@ -28,4 +28,24 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.kotlin_module']
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.8.2'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+
+    // Flagship Audio Engine: Google Media3 ExoPlayer + OkHttp 4 HTTP/2
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.4.1'
+    implementation 'androidx.media3:media3-session:1.4.1'
+    implementation 'androidx.media3:media3-ui:1.4.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

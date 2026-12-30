@@ -42,15 +42,14 @@ import { saveTrackOffline } from "@/lib/audio/offline";
 import {
   DEFAULT_SETTINGS,
   clearRecentSearches,
-  isNeutralStems,
   listHistory,
   listLikes,
   listLocalAudio,
   listPlaylists,
+  loadAudioFxSettings,
   loadEqSettings,
   loadRecentSearches,
   loadSettings,
-  loadStemMixerSettings,
   pushRecentSearch,
   recordHistory,
   removePlaylist,
@@ -2674,7 +2673,7 @@ export function FeatMusicApp() {
               onDataImported={() => {
                 setSettings(loadSettings());
                 engine.setEq(loadEqSettings());
-                engine.setStemMixer(loadStemMixerSettings());
+                engine.setAudioFx(loadAudioFxSettings());
                 void refreshPersistence();
               }}
             />
@@ -2773,8 +2772,9 @@ export function FeatMusicApp() {
         repeat={repeat}
         isLiked={Boolean(engine.currentTrack && likedIds.has(engine.currentTrack.id))}
         eq={engine.eq}
-        stemMixer={engine.stemMixer}
-        stemEngineMode={engine.stemEngineMode}
+        audioFx={engine.audioFx}
+        loopA={engine.loopA}
+        loopB={engine.loopB}
         sleepMode={engine.sleepMode}
         sleepRemainingSec={engine.sleepRemainingSec}
         onClose={() => setNowPlayingOpen(false)}
@@ -2789,7 +2789,11 @@ export function FeatMusicApp() {
         onToggleLike={() => engine.currentTrack && void handleToggleLike(engine.currentTrack)}
         onPlaybackRateChange={engine.setPlaybackRate}
         onEqChange={engine.setEq}
-        onStemMixerChange={engine.setStemMixer}
+        onAudioFxChange={engine.setAudioFx}
+        onApplyVibeMode={engine.applyVibeMode}
+        onSetLoopA={() => engine.setLoopPointA()}
+        onSetLoopB={() => engine.setLoopPointB()}
+        onClearLoop={engine.clearLoop}
         onSleepChange={engine.setSleepMode}
         onSaveOffline={(t) => void handleSaveOffline(t)}
         onPlayQueueTrack={(t) => playFromList(t, queue)}
@@ -2818,7 +2822,15 @@ export function FeatMusicApp() {
         shuffle={shuffle}
         repeat={repeat}
         sleepRemainingSec={engine.sleepRemainingSec}
-        stemActive={!isNeutralStems(engine.stemMixer)}
+        vibeLabel={
+          engine.audioFx.mode === "sped-up"
+            ? "SPED UP"
+            : engine.audioFx.mode === "slowed"
+            ? "SLOWED+"
+            : engine.audioFx.mode === "nightcore"
+            ? "NIGHTCORE"
+            : null
+        }
         isLiked={Boolean(engine.currentTrack && likedIds.has(engine.currentTrack.id))}
         lyricsOpen={rightPanel === "lyrics"}
         queueOpen={rightPanel === "queue"}
@@ -2838,20 +2850,6 @@ export function FeatMusicApp() {
         onToggleLike={() => engine.currentTrack && void handleToggleLike(engine.currentTrack)}
         onToggleLyrics={() => setRightPanel((p) => (p === "lyrics" ? null : "lyrics"))}
         onToggleQueue={() => setRightPanel((p) => (p === "queue" ? null : "queue"))}
-        onToggleVocal={() => {
-          const s = engine.stemMixer;
-          const focus = s.focus ?? 0.52;
-          if (isNeutralStems(s)) {
-            engine.setStemMixer({ vocal: 1.25, drums: 0, music: 0, focus });
-            showToast("Стем-микшер: Только голос");
-          } else if (s.vocal > 0.5 && s.drums < 0.1 && s.music < 0.1) {
-            engine.setStemMixer({ vocal: 0, drums: 1.05, music: 1.1, focus });
-            showToast("Стем-микшер: Без голоса (Минус)");
-          } else {
-            engine.setStemMixer({ vocal: 1, drums: 1, music: 1, focus });
-            showToast("Стем-микшер: Весь микс");
-          }
-        }}
         onExpandNowPlaying={() => engine.currentTrack && setNowPlayingOpen(true)}
         onOpenArtist={openArtist}
         onSearchArtist={handleSearchArtist}

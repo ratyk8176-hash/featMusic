@@ -3,22 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Mic2,
-  Drum,
-  Music2,
   RotateCcw,
-  SlidersHorizontal,
   Power,
   Plus,
   X,
   Save,
   Volume1,
 } from "lucide-react";
-import type { CustomEqPreset, EqPresetId, EqSettings, StemMixerSettings } from "@/lib/types";
+import type { CustomEqPreset, EqPresetId, EqSettings } from "@/lib/types";
 import {
-  DEFAULT_STEMS,
   EQ_PRESETS,
-  isNeutralStems,
   loadCustomEqPresets,
   saveCustomEqPresets,
 } from "@/lib/db";
@@ -27,51 +21,11 @@ import { clamp, createId } from "@/lib/utils";
 
 interface EqualizerPanelProps {
   eq: EqSettings;
-  stemMixer: StemMixerSettings;
-  stemEngineMode?: "stft-worklet" | "lr4-ms";
   isActive: boolean;
   volume?: number;
   muted?: boolean;
   onChange: (next: EqSettings) => void;
-  onStemChange: (next: StemMixerSettings) => void;
 }
-
-type PanelTab = "eq" | "stems";
-
-const STEM_PRESETS: Array<{ label: string; value: Omit<StemMixerSettings, "focus"> }> = [
-  { label: "Весь микс", value: { vocal: 1, drums: 1, music: 1 } },
-  { label: "Только голос", value: { vocal: 1.25, drums: 0, music: 0 } },
-  { label: "Голос + бит", value: { vocal: 1.05, drums: 1.05, music: 0 } },
-  { label: "Без голоса", value: { vocal: 0, drums: 1.05, music: 1.1 } },
-  { label: "Только бит", value: { vocal: 0, drums: 1.3, music: 0 } },
-  { label: "Только музыка", value: { vocal: 0, drums: 0, music: 1.35 } },
-];
-
-const STEM_META: Array<{
-  key: "vocal" | "drums" | "music";
-  label: string;
-  hint: string;
-  icon: React.ReactNode;
-}> = [
-  {
-    key: "vocal",
-    label: "Голос",
-    hint: "STFT центр · фазовая когерентность (150 Гц – 5.8 кГц)",
-    icon: <Mic2 className="h-3.5 w-3.5" />,
-  },
-  {
-    key: "drums",
-    label: "Бит и бас",
-    hint: "808/бочка <145 Гц + хэты >6.8 кГц + атаки ударных",
-    icon: <Drum className="h-3.5 w-3.5" />,
-  },
-  {
-    key: "music",
-    label: "Музыка",
-    hint: "Стерео-инструменты, пэды, вырез реверб-хвостов",
-    icon: <Music2 className="h-3.5 w-3.5" />,
-  },
-];
 
 // Точная RBJ peaking АЧХ — совпадает с BiquadFilterNode в Web Audio 1:1
 function peakingResponseDb(
@@ -261,18 +215,22 @@ function EqCurveSvg({
 
 export function EqualizerPanel({
   eq,
-  stemMixer,
-  stemEngineMode = "lr4-ms",
   isActive,
   volume = 0.82,
   muted = false,
   onChange,
-  onStemChange,
 }: EqualizerPanelProps) {
-  const [tab, setTab] = useState<PanelTab>("eq");
   const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>([]);
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetName, setPresetName] = useState("");
+  const [activeSlot, setActiveSlot] = useState<"A" | "B">("A");
+  const [slotA, setSlotA] = useState<EqSettings>(() => eq);
+  const [slotB, setSlotB] = useState<EqSettings>(() => ({
+    ...eq,
+    preset: "bass",
+    preamp: EQ_PRESETS.bass.preamp,
+    gains: [...EQ_PRESETS.bass.gains] as EqSettings["gains"],
+  }));
 
   useEffect(() => {
     setCustomPresets(loadCustomEqPresets());
@@ -281,7 +239,21 @@ export function EqualizerPanel({
   const bypassed = Boolean(eq.bypass);
   const autoPreamp = Boolean(eq.autoPreamp);
   const loudness = Boolean(eq.loudness);
+  const subCut = Boolean(eq.subCut);
   const stereoWidth = clamp(eq.stereoWidth ?? 1, 0, 2);
+
+  const switchSlot = (target: "A" | "B") => {
+    if (target === activeSlot) return;
+    if (activeSlot === "A") {
+      setSlotA(eq);
+      setActiveSlot("B");
+      onChange({ ...slotB, bypass: false });
+    } else {
+      setSlotB(eq);
+      setActiveSlot("A");
+      onChange({ ...slotA, bypass: false });
+    }
+  };
 
   const quietness = clamp(1 - (muted ? 0 : volume), 0, 1);
   const loudLowDb = loudness ? 2.0 + quietness * 5.0 : 0;
@@ -313,6 +285,7 @@ export function EqualizerPanel({
       gains: [...preset.gains] as EqSettings["gains"],
       stereoWidth: preset.stereoWidth ?? 1,
       loudness: Boolean(preset.loudness),
+      subCut: Boolean(preset.subCut),
       bypass: false,
     });
   };
@@ -328,6 +301,7 @@ export function EqualizerPanel({
       gains: [...eq.gains] as EqSettings["gains"],
       stereoWidth,
       loudness,
+      subCut,
     };
     const next = [item, ...customPresets.filter((p) => p.label.toLowerCase() !== cleaned.toLowerCase())].slice(0, 24);
     setCustomPresets(next);
@@ -350,104 +324,51 @@ export function EqualizerPanel({
     onChange({ ...eq, preset: "custom", gains: next });
   };
 
-  const neutral = isNeutralStems(stemMixer);
-  const focus = stemMixer.focus ?? 0.52;
   const eqModified =
     Math.abs(eq.preamp) > 0.05 ||
     eq.gains.some((g) => Math.abs(g) > 0.05) ||
     loudness ||
+    subCut ||
     Math.abs(stereoWidth - 1) > 0.02;
-
-  const toggleSolo = (key: "vocal" | "drums" | "music") => {
-    const isAlreadySolo =
-      stemMixer[key] > 0.1 &&
-      STEM_META.every((m) => m.key === key || stemMixer[m.key] < 0.05);
-    if (isAlreadySolo) {
-      onStemChange({ ...DEFAULT_STEMS, focus });
-      return;
-    }
-    onStemChange({
-      vocal: key === "vocal" ? 1.25 : 0,
-      drums: key === "drums" ? 1.3 : 0,
-      music: key === "music" ? 1.35 : 0,
-      focus,
-    });
-  };
-
-  const toggleMute = (key: "vocal" | "drums" | "music") => {
-    onStemChange({
-      ...stemMixer,
-      [key]: stemMixer[key] < 0.05 ? 1 : 0,
-    });
-  };
 
   return (
     <div className="space-y-4">
-      {/* Переключатель: Эквалайзер (основной) / Стем DSP (дополнительный) */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="inline-flex rounded-sm bg-bg p-0.5 hairline-box">
-          {(
-            [
-              { id: "eq", label: "Эквалайзер" },
-              { id: "stems", label: "Стем (DSP)" },
-            ] as const
-          ).map((item) => (
+        <div className="inline-flex items-center gap-1 rounded-sm bg-bg p-0.5 hairline-box">
+          {(["A", "B"] as const).map((slot) => (
             <button
-              key={item.id}
+              key={slot}
               type="button"
-              onClick={() => setTab(item.id)}
-              className={`relative rounded-sm px-3.5 py-1 text-[12px] font-medium transition-colors ${
-                tab === item.id ? "text-ink" : "text-ink-muted hover:text-ink"
+              onClick={() => switchSlot(slot)}
+              className={`rounded-sm px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
+                activeSlot === slot
+                  ? "bg-surface-elevated text-accent hairline-box"
+                  : "text-ink-muted hover:text-ink"
               }`}
+              title={`Мгновенное A/B сравнение: слот ${slot}`}
             >
-              {tab === item.id && (
-                <motion.span
-                  layoutId="eqSubTabPill"
-                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                  className="absolute inset-0 rounded-sm bg-surface-elevated hairline-box"
-                />
-              )}
-              <span className="relative z-10 inline-flex items-center gap-1.5">
-                {item.label}
-                {item.id === "stems" && !neutral && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                )}
-              </span>
+              Слот {slot}
             </button>
           ))}
         </div>
 
         <span
           className={`rounded-sm px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] hairline-box ${
-            !isActive
-              ? "text-ink-muted"
-              : bypassed && tab === "eq"
+            !isActive || bypassed
               ? "text-ink-muted"
               : "text-accent border-accent/40 bg-accent/[0.08]"
           }`}
         >
-          {!isActive
-            ? "ДЛЯ FULL / LOCAL"
-            : tab === "eq"
-            ? bypassed
-              ? "BYPASS"
-              : "Q 1.414 · LIMITER"
-            : stemEngineMode === "stft-worklet"
-            ? "STFT WORKLET"
-            : "LR4 M/S"}
+          {!isActive ? "ДЛЯ FULL / LOCAL" : bypassed ? "BYPASS" : "10-BAND ISO · LIMITER −1 dB"}
         </span>
       </div>
 
-      <AnimatePresence mode="wait">
-        {tab === "eq" ? (
-          <motion.div
-            key="eq-main"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-3.5"
-          >
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="space-y-3.5"
+      >
             {/* Панель A/B Bypass + Сброс + Пресеты */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -474,6 +395,7 @@ export function EqualizerPanel({
                         preamp: 0,
                         gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                         loudness: false,
+                        subCut: false,
                         stereoWidth: 1,
                         bypass: false,
                       })
@@ -594,8 +516,8 @@ export function EqualizerPanel({
                 bypassed={bypassed}
               />
 
-              {/* Auto-Preamp + Loudness ISO 226 + Ширина стерео (как в Wavelet / Poweramp) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {/* Auto-Preamp + Loudness ISO 226 + Sub-Cut 30 Гц */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => onChange({ ...eq, autoPreamp: !autoPreamp })}
@@ -623,10 +545,26 @@ export function EqualizerPanel({
                 >
                   <span className="text-[11px] font-medium inline-flex items-center gap-1">
                     <Volume1 className="h-3 w-3 text-accent" />
-                    Loudness (ISO 226)
+                    Loudness
                   </span>
                   <span className="font-mono text-[9.5px] tabular-mono text-accent">
-                    {loudness ? `+${loudLowDb.toFixed(1)} / +${loudHighDb.toFixed(1)}` : "ВЫКЛ"}
+                    {loudness ? `+${loudLowDb.toFixed(1)}/${loudHighDb.toFixed(1)}` : "ВЫКЛ"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...eq, subCut: !subCut })}
+                  className={`flex items-center justify-between rounded-sm px-2.5 py-2 text-left hairline-box transition-colors ${
+                    subCut
+                      ? "bg-accent/[0.1] border-accent/40 text-ink"
+                      : "bg-surface/60 text-ink-muted hover:text-ink"
+                  }`}
+                  title="Фильтр высоких частот 32 Гц: убирает лишний инфразвук и хрип на динамиках"
+                >
+                  <span className="text-[11px] font-medium">Sub-Cut</span>
+                  <span className="font-mono text-[9.5px] tabular-mono text-accent">
+                    {subCut ? "32 Гц" : "ВЫКЛ"}
                   </span>
                 </button>
               </div>
@@ -724,180 +662,10 @@ export function EqualizerPanel({
               </div>
 
               <p className="text-[10px] text-ink-muted/75 text-center">
-                Двойной клик по ползунку сбрасывает значение · Встроен brickwall-лимитер (−1 dB)
+                Двойной клик сбрасывает полосу · Слот A / B для мгновенного сравнения · Лимитер −1 dB
               </p>
             </div>
-          </motion.div>
-        ) : (
-          <motion.div
-            key="eq-stems"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-3.5 rounded-md bg-bg p-4 hairline-box"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Mic2 className="h-4 w-4 text-accent" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink">
-                  Разделение дорожек (DSP в реальном времени)
-                </span>
-              </div>
-              {!neutral && (
-                <button
-                  type="button"
-                  onClick={() => onStemChange({ ...DEFAULT_STEMS, focus })}
-                  className="inline-flex items-center gap-1 rounded-sm bg-surface px-2 py-0.5 font-mono text-[9px] text-ink-muted hairline-box hover:text-ink"
-                  title="Сбросить на 100%"
-                >
-                  <RotateCcw className="h-2.5 w-2.5" />
-                  Сброс
-                </button>
-              )}
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-ink-muted/85 rounded-sm bg-surface/50 px-3 py-2 hairline-box">
-              Работает через браузерный фазовый STFT-анализ (без серверов и нейросетей): лучше всего
-              режет/выделяет голос в стерео-миксах. На моно-записях и плотном ревербе эффект мягче.
-            </p>
-
-            {/* Быстрые пресеты */}
-            <div className="flex flex-wrap gap-1.5">
-              {STEM_PRESETS.map((p) => {
-                const active =
-                  Math.abs(stemMixer.vocal - p.value.vocal) < 0.04 &&
-                  Math.abs(stemMixer.drums - p.value.drums) < 0.04 &&
-                  Math.abs(stemMixer.music - p.value.music) < 0.04;
-                return (
-                  <button
-                    key={p.label}
-                    type="button"
-                    onClick={() => onStemChange({ ...p.value, focus })}
-                    className={`rounded-sm px-2.5 py-1 text-[11px] hairline-box transition-colors ${
-                      active
-                        ? "bg-accent text-ink border-accent"
-                        : "bg-surface text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 3 дорожки с Solo / Mute */}
-            <div className="space-y-2.5">
-              {STEM_META.map((stem) => {
-                const val = stemMixer[stem.key];
-                const pct = Math.round(val * 100);
-                const isMuted = val < 0.05;
-                const soloed =
-                  !isMuted && STEM_META.every((m) => m.key === stem.key || stemMixer[m.key] < 0.05);
-
-                return (
-                  <div
-                    key={stem.key}
-                    className="rounded-sm bg-surface/70 px-3 py-2 hairline-box space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={isMuted ? "text-ink-muted/40" : "text-accent"}>
-                          {stem.icon}
-                        </span>
-                        <div className="min-w-0">
-                          <div
-                            className={`text-[12.5px] font-medium ${
-                              isMuted ? "text-ink-muted" : "text-ink"
-                            }`}
-                          >
-                            {stem.label}
-                          </div>
-                          <div className="text-[10px] text-ink-muted/80 truncate">{stem.hint}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="w-10 text-right font-mono text-[10.5px] tabular-mono text-ink">
-                          {pct}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleSolo(stem.key)}
-                          className={`h-6 w-6 rounded-sm font-mono text-[10px] font-semibold hairline-box transition-colors ${
-                            soloed
-                              ? "bg-accent text-ink border-accent"
-                              : "bg-bg text-ink-muted hover:text-ink"
-                          }`}
-                          title={`Только ${stem.label.toLowerCase()} (Solo)`}
-                        >
-                          S
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleMute(stem.key)}
-                          className={`h-6 w-6 rounded-sm font-mono text-[10px] font-semibold hairline-box transition-colors ${
-                            isMuted
-                              ? "bg-ink text-bg border-ink"
-                              : "bg-bg text-ink-muted hover:text-ink"
-                          }`}
-                          title={`Выключить ${stem.label.toLowerCase()} (Mute)`}
-                        >
-                          M
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1.5}
-                      step={0.05}
-                      value={val}
-                      onDoubleClick={() => onStemChange({ ...stemMixer, [stem.key]: 1 })}
-                      onChange={(e) =>
-                        onStemChange({ ...stemMixer, [stem.key]: Number(e.target.value) })
-                      }
-                      style={{
-                        ["--fill" as string]: `${Math.round((val / 1.5) * 100)}%`,
-                        ["--thumb-color" as string]: isMuted ? "#8A867E" : "#FF5A1F",
-                      }}
-                      className="braun-mini"
-                      aria-label={stem.label}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Регулятор фокуса центра */}
-            <div className="rounded-sm bg-surface/50 px-3 py-2 hairline-box space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                  <SlidersHorizontal className="h-3 w-3 text-accent" />
-                  Фокус центра (ширина захвата вокала)
-                </span>
-                <span className="font-mono text-[10.5px] tabular-mono text-ink">
-                  {Math.round(focus * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.2}
-                max={0.95}
-                step={0.01}
-                value={focus}
-                onDoubleClick={() => onStemChange({ ...stemMixer, focus: 0.52 })}
-                onChange={(e) => onStemChange({ ...stemMixer, focus: Number(e.target.value) })}
-                style={{
-                  ["--fill" as string]: `${Math.round(((focus - 0.2) / 0.75) * 100)}%`,
-                  ["--thumb-color" as string]: "#FF5A1F",
-                }}
-                className="braun-mini"
-                aria-label="Фокус центра"
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </motion.div>
     </div>
   );
 }

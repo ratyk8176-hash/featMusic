@@ -1,14 +1,15 @@
 package com.featmusic.app;
 
+import okhttp3.ConnectionPool;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -113,6 +114,19 @@ public final class ApiClient {
 
     private static final ExecutorService POOL = Executors.newCachedThreadPool();
 
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectionPool(new ConnectionPool(12, 60, TimeUnit.SECONDS))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .build();
+
+    public static OkHttpClient getSharedHttpClient() {
+        return HTTP;
+    }
+
     private static final Map<String, CacheEntry> STREAM_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<String, CacheEntry>(80, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, CacheEntry> eldest) { return size() > 100; }
@@ -147,52 +161,32 @@ public final class ApiClient {
     }
 
     public static String httpGet(String urlStr, Map<String, String> headers, int timeoutMs) throws Exception {
-        String cur = urlStr;
-        for (int hop = 0; hop < 4; hop++) {
-            URL url = new URL(cur);
-            String scheme = url.getProtocol();
-            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
-                throw new IllegalArgumentException("bad scheme");
-            }
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", UA);
-            if (headers != null) {
-                for (Map.Entry<String, String> e : headers.entrySet()) {
-                    conn.setRequestProperty(e.getKey(), e.getValue());
+        if (urlStr == null || (!urlStr.startsWith("https://") && !urlStr.startsWith("http://"))) {
+            throw new IllegalArgumentException("bad scheme");
+        }
+        Request.Builder rb = new Request.Builder()
+                .url(urlStr)
+                .header("User-Agent", UA);
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    rb.header(e.getKey(), e.getValue());
                 }
-            }
-            int code = conn.getResponseCode();
-            if (code >= 300 && code < 400) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) throw new IllegalStateException("empty redirect");
-                cur = new URL(url, loc).toString();
-                continue;
-            }
-            if (code < 200 || code >= 300) {
-                conn.disconnect();
-                throw new IllegalStateException("HTTP " + code);
-            }
-            try (InputStream in = conn.getInputStream();
-                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buf = new byte[8192];
-                int n;
-                int total = 0;
-                while ((n = in.read(buf)) != -1) {
-                    out.write(buf, 0, n);
-                    total += n;
-                    if (total > 2 * 1024 * 1024) break;
-                }
-                return new String(out.toByteArray(), StandardCharsets.UTF_8);
-            } finally {
-                conn.disconnect();
             }
         }
-        throw new IllegalStateException("too many redirects");
+        OkHttpClient client = HTTP.newBuilder()
+                .callTimeout(Math.max(1500, timeoutMs), TimeUnit.MILLISECONDS)
+                .readTimeout(Math.max(1500, timeoutMs), TimeUnit.MILLISECONDS)
+                .build();
+        try (Response resp = client.newCall(rb.build()).execute()) {
+            if (!resp.isSuccessful()) {
+                throw new IllegalStateException("HTTP " + resp.code());
+            }
+            ResponseBody body = resp.body();
+            if (body == null) return "";
+            String text = body.string();
+            return text.length() > 2 * 1024 * 1024 ? text.substring(0, 2 * 1024 * 1024) : text;
+        }
     }
 
     private static String enc(String s) {

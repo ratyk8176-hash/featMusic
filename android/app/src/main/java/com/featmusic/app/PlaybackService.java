@@ -5,20 +5,14 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.MediaMetadata;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
+import android.media.audiofx.DynamicsProcessing;
 import android.media.audiofx.Equalizer;
+import android.media.audiofx.PresetReverb;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -27,28 +21,53 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
+
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.AuxEffectInfo;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
 /**
- * Фоновый аудио-сервис featMusic с нативным MediaPlayer, аппаратным EQ,
- * MediaSession (обложка + кнопки на экране блокировки/гарнитуре) и Foreground-уведомлением.
- * Все операции с MediaPlayer строго сериализованы на главном потоке.
+ * Флагманский аудио-сервис featMusic на Google Media3 ExoPlayer + OkHttp 4:
+ * - True bit-perfect bypass (эффекты полностью отключаются при нулевом EQ)
+ * - 10-band DynamicsProcessing (API 28+) + Auto-Preamp + Sub-Cut 32 Гц + Brickwall Limiter -1 dB
+ * - Аппаратный PresetReverb + настоящая связка скорости/тона (PlaybackParameters(speed, pitch)) для Sped Up / Slowed+Reverb
+ * - Фоновая работа, A-B петля, таймер сна, MediaSession + обложки на экране блокировки.
  */
+@OptIn(markerClass = UnstableApi.class)
 public class PlaybackService extends Service {
     public static final String ACTION_PLAY_PAUSE = "com.featmusic.app.PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.featmusic.app.NEXT";
     public static final String ACTION_PREV = "com.featmusic.app.PREV";
     private static final String CHANNEL_ID = "featmusic_playback";
     private static final int NOTIF_ID = 1001;
+    private static final String UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static final float[] ISO_FREQS_10 = {
+            31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f
+    };
 
     public interface Callback {
         void onStateChanged(boolean playing, boolean loading, int posMs, int durMs, String sourceKind, boolean isPreview);
@@ -56,6 +75,7 @@ public class PlaybackService extends Service {
         void onNext();
         void onPrev();
         void onError(String message);
+        void onSleepTick(int remainingSec);
     }
 
     public class LocalBinder extends Binder {
@@ -67,13 +87,14 @@ public class PlaybackService extends Service {
     private final ExecutorService ioPool = Executors.newCachedThreadPool();
     private final AtomicInteger playSeq = new AtomicInteger(0);
 
-    private MediaPlayer player;
-    private Equalizer equalizer;
+    private ExoPlayer exo;
+    private OkHttpDataSource.Factory okFactory;
+    private DynamicsProcessing dynamics;
+    private Equalizer legacyEq;
+    private PresetReverb reverb;
+    private int currentAudioSessionId = C.AUDIO_SESSION_ID_UNSET;
     private MediaSession mediaSession;
-    private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
     private Callback callback;
-    private BroadcastReceiver noisyReceiver;
 
     private String currentTitle = "featMusic";
     private String currentArtist = "";
@@ -81,11 +102,27 @@ public class PlaybackService extends Service {
     private Bitmap currentArt = null;
     private String currentSourceKind = "";
     private boolean currentIsPreview = false;
-    private boolean isPrepared = false;
     private boolean isLoading = false;
-    private float currentSpeed = 1.0f;
-    private short[] pendingEqLevels = null;
 
+    // Audio FX / EQ state
+    private float[] eqGains10 = new float[10];
+    private float eqPreampDb = 0f;
+    private boolean eqAutoPreamp = true;
+    private boolean eqSubCut = false;
+    private boolean eqBypass = false;
+    private float fxSpeed = 1.0f;
+    private float fxPitch = 1.0f;
+    private float fxReverb = 0.0f;
+
+    // A-B Loop
+    private int loopAMs = -1;
+    private int loopBMs = -1;
+
+    // Sleep timer
+    private int sleepRemainingSec = -1;
+    private boolean sleepTrackEnd = false;
+
+    // Failover metadata
     private String lastArtist = "";
     private String lastTitle = "";
     private String lastCoverUrl = "";
@@ -93,26 +130,112 @@ public class PlaybackService extends Service {
     private String lastPreviewUrl = "";
     private String triedExclude = "";
 
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (exo != null && exo.isPlaying()) {
+                int pos = (int) Math.max(0, exo.getCurrentPosition());
+                if (loopAMs >= 0 && loopBMs > loopAMs + 400 && pos >= loopBMs) {
+                    exo.seekTo(loopAMs);
+                }
+            }
+            main.postDelayed(this, 180);
+        }
+    };
+
+    private final Runnable sleepTick = new Runnable() {
+        @Override
+        public void run() {
+            if (sleepRemainingSec > 0) {
+                sleepRemainingSec--;
+                if (callback != null) callback.onSleepTick(sleepRemainingSec);
+                if (sleepRemainingSec == 0) {
+                    sleepRemainingSec = -1;
+                    pauseInternal();
+                    if (callback != null) callback.onError("Таймер сна: воспроизведение остановлено");
+                    return;
+                }
+                main.postDelayed(this, 1000);
+            }
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
-        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         createChannel();
         initMediaSession();
-        noisyReceiver = new BroadcastReceiver() {
+        initExoPlayer();
+        main.post(ticker);
+    }
+
+    private void initExoPlayer() {
+        OkHttpClient client = ApiClient.getSharedHttpClient();
+        okFactory = new OkHttpDataSource.Factory(client).setUserAgent(UA);
+
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 50000, 1500, 3000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
+
+        exo = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(okFactory))
+                .setLoadControl(loadControl)
+                .setAudioAttributes(attrs, true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build();
+
+        exo.addListener(new Player.Listener() {
             @Override
-            public void onReceive(Context context, Intent intent) {
-                if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
-                    pause();
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                currentAudioSessionId = audioSessionId;
+                attachAudioEffects(audioSessionId);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_BUFFERING) {
+                    isLoading = true;
+                    emitState(false);
+                } else if (playbackState == Player.STATE_READY) {
+                    isLoading = false;
+                    boolean pl = exo.isPlaying();
+                    updateMediaMetadata();
+                    emitState(pl);
+                    updateNotification(pl, pl);
+                } else if (playbackState == Player.STATE_ENDED) {
+                    isLoading = false;
+                    if (sleepTrackEnd) {
+                        sleepTrackEnd = false;
+                        emitState(false);
+                        updateNotification(false, false);
+                        if (callback != null) callback.onError("Таймер сна: трек завершён");
+                        return;
+                    }
+                    emitState(false);
+                    updateNotification(false, false);
+                    if (callback != null) callback.onEnded();
                 }
             }
-        };
-        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(noisyReceiver, filter);
-        }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (isPlaying) isLoading = false;
+                emitState(isPlaying);
+                updateNotification(isPlaying, isPlaying || isLoading);
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                handlePlaybackError(playSeq.get());
+            }
+        });
     }
 
     @Override
@@ -153,31 +276,13 @@ public class PlaybackService extends Service {
         mediaSession.setActive(true);
     }
 
-    private boolean requestFocus() {
-        if (audioManager == null) return true;
-        AudioManager.OnAudioFocusChangeListener listener = focusChange -> {
-            if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                pause();
-            }
-        };
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build())
-                    .setOnAudioFocusChangeListener(listener)
-                    .build();
-            return audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        }
-        return audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-    }
-
     public int beginNewPlay(String title, String artist, String coverUrl, int expectedDur) {
         final int seq = playSeq.incrementAndGet();
         main.post(() -> {
             if (seq != playSeq.get()) return;
             triedExclude = "";
+            loopAMs = -1;
+            loopBMs = -1;
             currentTitle = title == null ? "featMusic" : title;
             currentArtist = artist == null ? "" : artist;
             currentCoverUrl = coverUrl == null ? "" : coverUrl;
@@ -186,8 +291,10 @@ public class PlaybackService extends Service {
             currentIsPreview = false;
             lastExpectedDur = Math.max(0, expectedDur);
             isLoading = true;
-            isPrepared = false;
-            releasePlayer();
+            if (exo != null) {
+                exo.stop();
+                exo.clearMediaItems();
+            }
             updateMediaMetadata();
             emitState(false);
             updateNotification(false, true);
@@ -202,7 +309,6 @@ public class PlaybackService extends Service {
         main.post(() -> {
             if (seq != playSeq.get()) return;
             isLoading = false;
-            isPrepared = false;
             emitState(false);
             updateNotification(false, false);
             if (callback != null) callback.onError(message);
@@ -212,7 +318,7 @@ public class PlaybackService extends Service {
     public void playResolved(int seq, String artist, String title, int expectedDur, String previewUrl,
                              String coverUrl, String streamUrl, String kind, String referer, boolean isPreview) {
         main.post(() -> {
-            if (seq != playSeq.get()) return;
+            if (seq != playSeq.get() || exo == null) return;
             this.lastArtist = artist == null ? "" : artist;
             this.lastTitle = title == null ? "" : title;
             this.lastExpectedDur = Math.max(0, expectedDur);
@@ -223,60 +329,26 @@ public class PlaybackService extends Service {
             this.currentSourceKind = kind == null ? "" : kind;
             this.currentIsPreview = isPreview;
             this.isLoading = true;
-            this.isPrepared = false;
 
-            releasePlayer();
-            requestFocus();
+            Map<String, String> headers = new HashMap<>();
+            headers.put("User-Agent", UA);
+            if (referer != null && !referer.isEmpty()) headers.put("Referer", referer);
+            okFactory.setDefaultRequestProperties(headers);
+
+            exo.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)));
+            exo.setPlaybackParameters(new PlaybackParameters(fxSpeed, fxPitch));
+            exo.prepare();
+            exo.play();
+            applyReverb();
+            applyEqEffects();
             emitState(false);
             updateNotification(false, true);
-
-            try {
-                player = new MediaPlayer();
-                player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-                player.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build());
-
-                Map<String, String> headers = new HashMap<>();
-                headers.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
-                if (referer != null && !referer.isEmpty()) headers.put("Referer", referer);
-                player.setDataSource(getApplicationContext(), Uri.parse(streamUrl), headers);
-
-                player.setOnPreparedListener(mp -> {
-                    if (seq != playSeq.get()) return;
-                    isPrepared = true;
-                    isLoading = false;
-                    initEqualizer(mp.getAudioSessionId());
-                    applySpeed();
-                    mp.start();
-                    updateMediaMetadata();
-                    emitState(true);
-                    updateNotification(true, true);
-                });
-                player.setOnCompletionListener(mp -> {
-                    if (seq != playSeq.get()) return;
-                    isPrepared = true;
-                    emitState(false);
-                    updateNotification(false, false);
-                    if (callback != null) callback.onEnded();
-                });
-                player.setOnErrorListener((mp, what, extra) -> {
-                    if (seq != playSeq.get()) return true;
-                    handlePlaybackError(seq);
-                    return true;
-                });
-                player.prepareAsync();
-            } catch (Exception e) {
-                handlePlaybackError(seq);
-            }
         });
     }
 
     private void handlePlaybackError(int seq) {
         if (seq != playSeq.get()) return;
         isLoading = false;
-        isPrepared = false;
         if (!currentIsPreview && triedExclude.isEmpty() && !currentSourceKind.isEmpty()) {
             final String exclude = currentSourceKind;
             triedExclude = exclude;
@@ -308,60 +380,51 @@ public class PlaybackService extends Service {
     private void fetchArtworkAsync(int seq, String urlStr) {
         if (urlStr == null || urlStr.isEmpty() || !urlStr.startsWith("http")) return;
         ioPool.execute(() -> {
-            HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setConnectTimeout(4000);
-                conn.setReadTimeout(4000);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-                if (conn.getResponseCode() != 200) return;
-                try (InputStream in = conn.getInputStream()) {
-                    Bitmap bmp = BitmapFactory.decodeStream(in);
-                    if (bmp != null) {
-                        final Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.min(256, bmp.getWidth()), Math.min(256, bmp.getHeight()), true);
-                        main.post(() -> {
-                            if (seq != playSeq.get()) return;
-                            currentArt = scaled;
-                            updateMediaMetadata();
-                            updateNotification(isPlaying(), isPlaying() || isLoading);
-                        });
+                Request req = new Request.Builder().url(urlStr).header("User-Agent", UA).build();
+                try (Response resp = ApiClient.getSharedHttpClient().newCall(req).execute()) {
+                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    ResponseBody body = resp.body();
+                    try (InputStream in = body.byteStream()) {
+                        Bitmap bmp = BitmapFactory.decodeStream(in);
+                        if (bmp != null) {
+                            final Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.min(256, bmp.getWidth()), Math.min(256, bmp.getHeight()), true);
+                            main.post(() -> {
+                                if (seq != playSeq.get()) return;
+                                currentArt = scaled;
+                                updateMediaMetadata();
+                                updateNotification(isPlaying(), isPlaying() || isLoading);
+                            });
+                        }
                     }
                 }
-            } catch (Exception ignored) {
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
+            } catch (Exception ignored) {}
         });
     }
 
     public void togglePlay() {
         main.post(() -> {
-            if (player == null || !isPrepared) return;
-            if (player.isPlaying()) pauseInternal();
+            if (exo == null) return;
+            if (exo.isPlaying()) pauseInternal();
             else resumeInternal();
         });
     }
 
-    public void pause() {
-        main.post(this::pauseInternal);
-    }
+    public void pause() { main.post(this::pauseInternal); }
 
     private void pauseInternal() {
-        if (player != null && isPrepared && player.isPlaying()) {
-            player.pause();
+        if (exo != null) {
+            exo.pause();
             emitState(false);
             updateNotification(false, false);
         }
     }
 
-    public void resume() {
-        main.post(this::resumeInternal);
-    }
+    public void resume() { main.post(this::resumeInternal); }
 
     private void resumeInternal() {
-        if (player != null && isPrepared && !player.isPlaying()) {
-            requestFocus();
-            player.start();
+        if (exo != null) {
+            exo.play();
             emitState(true);
             updateNotification(true, true);
         }
@@ -369,70 +432,203 @@ public class PlaybackService extends Service {
 
     public void seekTo(int ms) {
         main.post(() -> {
-            if (player != null && isPrepared) {
-                int dur = Math.max(0, player.getDuration());
-                int safe = dur > 0 ? Math.max(0, Math.min(ms, dur)) : Math.max(0, ms);
-                player.seekTo(safe);
-                emitState(player.isPlaying());
+            if (exo != null) {
+                long dur = Math.max(0, exo.getDuration());
+                long safe = dur > 0 ? Math.max(0, Math.min(ms, dur)) : Math.max(0, ms);
+                exo.seekTo(safe);
+                emitState(exo.isPlaying());
             }
         });
     }
 
-    public void setSpeed(float speed) {
+    public void setAudioFx(float speed, float pitch, float reverbAmount) {
         main.post(() -> {
-            this.currentSpeed = Math.max(0.5f, Math.min(2.0f, speed));
-            applySpeed();
+            fxSpeed = Math.max(0.55f, Math.min(1.75f, speed));
+            fxPitch = Math.max(0.55f, Math.min(1.75f, pitch));
+            fxReverb = Math.max(0f, Math.min(1f, reverbAmount));
+            if (exo != null) {
+                exo.setPlaybackParameters(new PlaybackParameters(fxSpeed, fxPitch));
+            }
+            applyReverb();
         });
     }
 
-    private void applySpeed() {
-        if (player != null && isPrepared && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    public void setEq10(float[] gains10, float preampDb, boolean autoPreamp, boolean subCut, boolean bypass) {
+        main.post(() -> {
+            if (gains10 != null && gains10.length > 0) {
+                for (int i = 0; i < 10; i++) {
+                    float g = i < gains10.length ? gains10[i] : 0f;
+                    eqGains10[i] = Math.max(-15f, Math.min(15f, Float.isFinite(g) ? g : 0f));
+                }
+            }
+            eqPreampDb = Math.max(-12f, Math.min(12f, preampDb));
+            eqAutoPreamp = autoPreamp;
+            eqSubCut = subCut;
+            eqBypass = bypass;
+            applyEqEffects();
+        });
+    }
+
+    public void setLoopPoints(int aMs, int bMs) {
+        main.post(() -> {
+            loopAMs = aMs;
+            loopBMs = bMs;
+        });
+    }
+
+    public void setSleepTimer(int seconds, boolean trackEnd) {
+        main.post(() -> {
+            main.removeCallbacks(sleepTick);
+            sleepTrackEnd = trackEnd;
+            if (seconds > 0 && !trackEnd) {
+                sleepRemainingSec = seconds;
+                if (callback != null) callback.onSleepTick(sleepRemainingSec);
+                main.postDelayed(sleepTick, 1000);
+            } else {
+                sleepRemainingSec = -1;
+                if (callback != null) callback.onSleepTick(-1);
+            }
+        });
+    }
+
+    public int getSleepRemainingSec() { return sleepRemainingSec; }
+
+    public String getEngineInfo() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? "ExoPlayer 1.4 · OkHttp 4 · DynamicsProcessing 10-Band + Limiter"
+                : "ExoPlayer 1.4 · OkHttp 4 · EQ + Headroom";
+    }
+
+    private void attachAudioEffects(int sessionId) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return;
+        releaseEffects();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2,
+                        true, 10,
+                        false, 0,
+                        false, 0,
+                        true
+                ).build();
+                dynamics = new DynamicsProcessing(0, sessionId, cfg);
+            } else {
+                legacyEq = new Equalizer(0, sessionId);
+            }
+        } catch (Exception ignored) {
             try {
-                boolean wasPlaying = player.isPlaying();
-                PlaybackParams p = player.getPlaybackParams();
-                p.setSpeed(currentSpeed);
-                player.setPlaybackParams(p);
-                if (!wasPlaying) player.pause();
+                if (legacyEq == null) legacyEq = new Equalizer(0, sessionId);
+            } catch (Exception ignored2) {}
+        }
+        try {
+            reverb = new PresetReverb(0, sessionId);
+            reverb.setPreset(PresetReverb.PRESET_LARGEHALL);
+            reverb.setEnabled(false);
+        } catch (Exception ignored) {
+            reverb = null;
+        }
+        applyEqEffects();
+        applyReverb();
+    }
+
+    private boolean isEqFlat() {
+        if (eqSubCut) return false;
+        if (Math.abs(eqPreampDb) > 0.05f && !eqAutoPreamp) return false;
+        for (float g : eqGains10) {
+            if (Math.abs(g) > 0.05f) return false;
+        }
+        return true;
+    }
+
+    private void applyEqEffects() {
+        // Bit-perfect bypass: полностью выключаем обработку при Flat или Bypass!
+        boolean disableAll = eqBypass || isEqFlat();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamics != null) {
+            try {
+                if (disableAll) {
+                    dynamics.setEnabled(false);
+                    return;
+                }
+                float maxBoost = 0f;
+                for (int i = 0; i < 10; i++) {
+                    float g = (eqSubCut && i == 0) ? Math.min(eqGains10[i], -12f) : eqGains10[i];
+                    if (g > maxBoost) maxBoost = g;
+                }
+                float headroom = eqAutoPreamp ? -(maxBoost + 0.5f) : eqPreampDb;
+                dynamics.setInputGainAllChannelsTo(Math.max(-15f, Math.min(12f, headroom)));
+
+                DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, 10);
+                for (int i = 0; i < 10; i++) {
+                    float g = (eqSubCut && i == 0) ? Math.min(eqGains10[i], -12f) : eqGains10[i];
+                    DynamicsProcessing.EqBand band = new DynamicsProcessing.EqBand(true, ISO_FREQS_10[i], g);
+                    eq.setBand(i, band);
+                }
+                dynamics.setPreEqAllChannelsTo(eq);
+
+                // Brickwall Limiter -1.0 dB: полностью убирает хрип и клиппинг на басах!
+                DynamicsProcessing.Limiter lim = new DynamicsProcessing.Limiter(
+                        true, true, 0,
+                        2.0f, 60.0f, 10.0f,
+                        -1.0f, 0.0f
+                );
+                dynamics.setLimiterAllChannelsTo(lim);
+                dynamics.setEnabled(true);
+            } catch (Exception ignored) {}
+            return;
+        }
+
+        if (legacyEq != null) {
+            try {
+                if (disableAll) {
+                    legacyEq.setEnabled(false);
+                    return;
+                }
+                short bands = legacyEq.getNumberOfBands();
+                short[] range = legacyEq.getBandLevelRange();
+                float maxBoost = 0f;
+                for (float g : eqGains10) if (g > maxBoost) maxBoost = g;
+                float cut = eqAutoPreamp ? maxBoost + 0.5f : -eqPreampDb;
+                for (short b = 0; b < bands; b++) {
+                    int idx = Math.min(9, (b * 10) / Math.max(1, bands));
+                    float g = (eqSubCut && idx == 0) ? Math.min(eqGains10[idx], -12f) : eqGains10[idx];
+                    short mb = (short) Math.round((g - cut) * 100f);
+                    legacyEq.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], mb)));
+                }
+                legacyEq.setEnabled(true);
             } catch (Exception ignored) {}
         }
     }
 
-    private void initEqualizer(int sessionId) {
+    private void applyReverb() {
+        if (exo == null || reverb == null) return;
         try {
-            if (equalizer != null) {
-                equalizer.release();
-                equalizer = null;
-            }
-            equalizer = new Equalizer(0, sessionId);
-            equalizer.setEnabled(true);
-            if (pendingEqLevels != null) applyEq(pendingEqLevels);
-        } catch (Exception ignored) {}
-    }
-
-    public void applyEq(short[] millibels) {
-        pendingEqLevels = millibels;
-        if (equalizer == null || millibels == null || millibels.length == 0) return;
-        try {
-            short bands = equalizer.getNumberOfBands();
-            short[] range = equalizer.getBandLevelRange();
-            for (short b = 0; b < bands; b++) {
-                int idx = Math.min(millibels.length - 1, (b * millibels.length) / Math.max(1, bands));
-                short lvl = (short) Math.max(range[0], Math.min(range[1], millibels[idx]));
-                equalizer.setBandLevel(b, lvl);
+            if (fxReverb <= 0.02f) {
+                reverb.setEnabled(false);
+                exo.setAuxEffectInfo(new AuxEffectInfo(AuxEffectInfo.NO_AUX_EFFECT_ID, 0f));
+            } else {
+                reverb.setPreset(fxReverb > 0.65f ? PresetReverb.PRESET_LARGEHALL : fxReverb > 0.35f ? PresetReverb.PRESET_MEDIUMHALL : PresetReverb.PRESET_PLATE);
+                reverb.setEnabled(true);
+                exo.setAuxEffectInfo(new AuxEffectInfo(reverb.getId(), Math.min(0.9f, fxReverb * 0.85f)));
             }
         } catch (Exception ignored) {}
     }
 
     public int getCurrentPositionMs() {
-        try { return player != null && isPrepared ? player.getCurrentPosition() : 0; } catch (Exception e) { return 0; }
+        try { return exo != null ? (int) Math.max(0, exo.getCurrentPosition()) : 0; } catch (Exception e) { return 0; }
     }
 
     public int getDurationMs() {
-        try { return player != null && isPrepared ? player.getDuration() : lastExpectedDur * 1000; } catch (Exception e) { return lastExpectedDur * 1000; }
+        try {
+            if (exo == null) return lastExpectedDur * 1000;
+            long d = exo.getDuration();
+            return d > 0 && d != C.TIME_UNSET ? (int) d : lastExpectedDur * 1000;
+        } catch (Exception e) { return lastExpectedDur * 1000; }
     }
 
     public boolean isPlaying() {
-        try { return player != null && isPrepared && player.isPlaying(); } catch (Exception e) { return false; }
+        try { return exo != null && exo.isPlaying(); } catch (Exception e) { return false; }
     }
 
     private void updateMediaMetadata() {
@@ -441,9 +637,7 @@ public class PlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, getDurationMs());
-        if (currentArt != null) {
-            mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, currentArt);
-        }
+        if (currentArt != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, currentArt);
         mediaSession.setMetadata(mb.build());
     }
 
@@ -454,12 +648,8 @@ public class PlaybackService extends Service {
         if (mediaSession != null) {
             int state = isLoading ? PlaybackState.STATE_BUFFERING : playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
             mediaSession.setPlaybackState(new PlaybackState.Builder()
-                    .setActions(PlaybackState.ACTION_PLAY
-                            | PlaybackState.ACTION_PAUSE
-                            | PlaybackState.ACTION_SKIP_TO_NEXT
-                            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                            | PlaybackState.ACTION_SEEK_TO)
-                    .setState(state, getCurrentPositionMs(), currentSpeed)
+                    .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO)
+                    .setState(state, getCurrentPositionMs(), fxSpeed)
                     .build());
         }
     }
@@ -490,9 +680,7 @@ public class PlaybackService extends Service {
                 .setStyle(new Notification.MediaStyle()
                         .setMediaSession(mediaSession.getSessionToken())
                         .setShowActionsInCompactView(0, 1, 2));
-        if (currentArt != null) {
-            nb.setLargeIcon(currentArt);
-        }
+        if (currentArt != null) nb.setLargeIcon(currentArt);
 
         Notification n = nb.build();
         try {
@@ -503,11 +691,8 @@ public class PlaybackService extends Service {
                     startForeground(NOTIF_ID, n);
                 }
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_DETACH);
-                } else {
-                    stopForeground(false);
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_DETACH);
+                else stopForeground(false);
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 if (nm != null) nm.notify(NOTIF_ID, n);
             }
@@ -517,31 +702,20 @@ public class PlaybackService extends Service {
         }
     }
 
-    private void releasePlayer() {
-        if (equalizer != null) {
-            try { equalizer.release(); } catch (Exception ignored) {}
-            equalizer = null;
-        }
-        if (player != null) {
-            try { player.stop(); } catch (Exception ignored) {}
-            try { player.reset(); } catch (Exception ignored) {}
-            try { player.release(); } catch (Exception ignored) {}
-            player = null;
-        }
+    private void releaseEffects() {
+        if (dynamics != null) { try { dynamics.release(); } catch (Exception ignored) {} dynamics = null; }
+        if (legacyEq != null) { try { legacyEq.release(); } catch (Exception ignored) {} legacyEq = null; }
+        if (reverb != null) { try { reverb.release(); } catch (Exception ignored) {} reverb = null; }
     }
 
     @Override
     public void onDestroy() {
         playSeq.incrementAndGet();
+        main.removeCallbacksAndMessages(null);
         ioPool.shutdownNow();
-        releasePlayer();
-        if (mediaSession != null) {
-            mediaSession.release();
-            mediaSession = null;
-        }
-        if (noisyReceiver != null) {
-            try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
-        }
+        releaseEffects();
+        if (exo != null) { try { exo.release(); } catch (Exception ignored) {} exo = null; }
+        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
         super.onDestroy();
     }
 }
